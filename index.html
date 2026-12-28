@@ -1,0 +1,4007 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Simulador 3D de Puente Grúa - Almacén de Hierros</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #111827; color: #f8fafc; }
+    #canvas-container { position: fixed; inset: 0; }
+
+    /* Pantalla de inicio */
+    #start-screen {
+      position: fixed; inset: 0; z-index: 50;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.85), rgba(2, 6, 23, 0.96));
+      backdrop-filter: blur(6px);
+      text-align: center; padding: 24px;
+    }
+    #start-screen h1 { font-size: clamp(2rem, 4.5vw, 3.2rem); margin: 0 0 10px; color: #facc15; letter-spacing: 0.04em; text-transform: uppercase; }
+    #start-screen p { max-width: 600px; color: #cbd5e1; margin: 0 0 28px; line-height: 1.5; }
+    #btn-enter {
+      padding: 16px 40px; font-size: 1.15rem; font-weight: 800; letter-spacing: 0.06em;
+      color: #0f172a; background: linear-gradient(135deg, #facc15, #f59e0b);
+      border: none; border-radius: 12px; cursor: pointer;
+      box-shadow: 0 10px 25px rgba(245, 158, 11, 0.35);
+      transition: transform 0.15s, filter 0.15s;
+    }
+    #btn-enter:hover { transform: translateY(-2px) scale(1.02); filter: brightness(1.08); }
+
+    /* HUD */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; display: none; }
+    #status-bar {
+      position: absolute; top: 12px; left: 12px;
+      background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 8px; padding: 5px 10px; font-size: 0.75rem; color: #cbd5e1;
+      pointer-events: none;
+    }
+    #status-bar strong { color: #facc15; }
+    #safety-status {
+      position: absolute; top: 48px; left: 12px;
+      padding: 5px 10px; border-radius: 8px; font-size: 0.72rem; font-weight: 800;
+      background: rgba(15, 23, 42, 0.84); border: 1px solid rgba(52, 211, 153, 0.5);
+      color: #6ee7b7; pointer-events: none;
+    }
+    #safety-status[data-level="warning"] { color: #fde047; border-color: rgba(250, 204, 21, 0.65); }
+    #safety-status[data-level="danger"] { color: #fca5a5; border-color: rgba(248, 113, 113, 0.75); }
+    #safety-indicators {
+      position: absolute; top: 82px; left: 12px;
+      display: flex; flex-wrap: wrap; gap: 4px;
+      max-width: min(480px, calc(100vw - 24px));
+      pointer-events: none;
+    }
+    .safety-indicator {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 6px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.84);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #6ee7b7; font-size: 0.58rem; line-height: 1;
+      font-weight: 800; white-space: nowrap;
+    }
+    .safety-indicator::before {
+      content: ""; width: 6px; height: 6px; flex: 0 0 6px;
+      border-radius: 50%; background: currentColor;
+    }
+    .safety-indicator[data-level="inactive"] { color: #94a3b8; }
+    .safety-indicator[data-level="warning"] { color: #fde047; border-color: rgba(250, 204, 21, 0.65); }
+    .safety-indicator[data-level="danger"] { color: #fca5a5; border-color: rgba(248, 113, 113, 0.75); }
+    #collision-warning {
+      position: absolute; top: 112px; left: 12px; max-width: min(420px, calc(100vw - 24px));
+      padding: 7px 10px; border-radius: 8px; background: rgba(127, 29, 29, 0.94);
+      border: 1px solid #f87171; color: #fee2e2; font-size: 0.74rem; font-weight: 800;
+      pointer-events: none;
+    }
+    #training-panel {
+      position: absolute; top: 12px; right: 12px; width: min(330px, calc(100vw - 24px));
+      padding: 10px 12px; border-radius: 9px; background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(250, 204, 21, 0.55); color: #e2e8f0;
+      font-size: 0.76rem; line-height: 1.45; pointer-events: auto;
+    }
+    #training-panel strong { color: #facc15; }
+    #training-score { color: #6ee7b7; font-weight: 800; }
+    #training-level {
+      width: 100%; margin: 6px 0; padding: 6px;
+      color: #e2e8f0; background: #1e293b; border: 1px solid #475569; border-radius: 6px;
+    }
+    #training-description, #training-record-status { margin: 4px 0; }
+    #training-record-status { color: #fde047; }
+    #training-panel .ctrl { margin-top: 6px; }
+
+    #joysticks {
+      position: absolute; right: 12px; bottom: 12px; left: 12px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto;
+      grid-template-areas: "controls hook joy1 joy2";
+      column-gap: 6px; align-items: end;
+      pointer-events: auto;
+    }
+    .bottom-controls {
+      display: flex; flex-wrap: wrap; gap: 5px; align-items: center; align-content: end;
+      grid-area: controls; min-width: 0;
+    }
+    #hook-actions { grid-area: hook; justify-self: end; }
+    #joystick-wrap-1 { grid-area: joy1; }
+    #joystick-wrap-2 { grid-area: joy2; }
+    .panel {
+      display: flex; flex-wrap: nowrap; gap: 4px; align-items: center;
+      background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 4px; border-radius: 9px; pointer-events: auto;
+    }
+    button.ctrl {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      padding: 5px 8px; border-radius: 6px; font-weight: 700; font-size: 0.7rem;
+      cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    select.ctrl {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      padding: 5px 8px; border-radius: 6px; font-weight: 700; font-size: 0.7rem;
+      cursor: pointer;
+    }
+    button.ctrl:hover { background: #334155; }
+    button.ctrl.active { background: #facc15; color: #0f172a; border-color: #eab308; }
+    button.ctrl.auto-on { background: #10b981; color: #052e16; border-color: #34d399; }
+    button.ctrl.stop { background: #dc2626; color: #fff; border-color: #ef4444; }
+    button.ctrl.stop.stopped { background: #7f1d1d; box-shadow: 0 0 12px rgba(239, 68, 68, 0.7); }
+    button.ctrl:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.ctrl.exit { background: #475569; color: #fff; }
+
+    #hook-actions {
+      position: static; pointer-events: auto;
+      display: flex; align-items: center; align-self: flex-end; margin: 0;
+    }
+    .joy-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .joy-label {
+      font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em;
+      background: rgba(15, 23, 42, 0.85); color: #facc15;
+      padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(250, 204, 21, 0.35);
+      text-transform: uppercase;
+    }
+    .joy-base {
+      position: relative; width: 92px; height: 92px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+      border: 2px solid rgba(148, 163, 184, 0.45);
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.65), 0 6px 18px rgba(0, 0, 0, 0.45);
+      touch-action: none;
+    }
+    .joy-knob {
+      position: absolute; left: 50%; top: 50%;
+      width: 36px; height: 36px; margin-left: -18px; margin-top: -18px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #facc15, #b45309);
+      border: 2px solid #fef08a;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+      cursor: grab;
+    }
+    .joy-knob:active { cursor: grabbing; }
+    @media (max-width: 900px) {
+      .bottom-controls .panel { max-width: 100%; flex-wrap: wrap; }
+    }
+    @media (max-width: 620px) {
+      #joysticks {
+        grid-template-columns: auto auto minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        grid-template-areas: "controls controls controls" "hook joy1 joy2";
+        row-gap: 5px;
+      }
+      #hook-actions { justify-self: start; }
+      #joystick-wrap-1, #joystick-wrap-2 { justify-self: end; }
+      .joy-wrap { gap: 4px; }
+      .joy-label { padding: 3px 5px; font-size: 0.58rem; letter-spacing: 0.02em; }
+      .joy-base { width: 74px; height: 74px; }
+      #btn-attach { max-width: 112px; padding: 4px 5px; font-size: 0.58rem; line-height: 1.1; white-space: normal; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Pantalla de inicio -->
+  <div id="start-screen">
+    <h1>Simulador Puente Grúa 3D</h1>
+    <p>
+    <button id="btn-enter">ENTRAR AL SIMULADOR</button>
+  </div>
+
+  <!-- Interfaz -->
+  <div id="hud">
+    <div id="status-bar">
+      Estado: <strong id="status-text">Listo (Manual)</strong>
+    </div>
+    <div id="safety-status" data-level="safe" role="status">SEGURIDAD: límites activos</div>
+    <div id="safety-indicators" role="group" aria-label="Indicadores compactos de seguridad">
+      <span class="safety-indicator" id="safety-swing" data-level="inactive" title="Oscilación de la carga">OSCILACIÓN —</span>
+      <span class="safety-indicator" id="safety-capacity" data-level="inactive" title="Peso de la carga respecto a la capacidad máxima">CARGA —/40 t</span>
+      <span class="safety-indicator" id="safety-proximity" data-level="safe" title="Distancia a obstáculos">OBSTÁCULO LIBRE</span>
+    </div>
+    <div id="collision-warning" role="alert" style="display: none;"></div>
+    <div id="training-panel" aria-live="polite" style="display: none;">
+      <strong>PRÁCTICAS GUIADAS</strong>
+      <label for="training-level">Elige un nivel</label>
+      <select id="training-level">
+        <option value="basic">1 · Traslado básico</option>
+        <option value="precision">2 · Colocación precisa</option>
+        <option value="advanced">3 · Ruta larga</option>
+      </select>
+      <div id="training-description"></div>
+      <div>Récord: <span id="training-record">Sin récord</span></div>
+      <div id="training-record-status"></div>
+      <div id="training-message"></div>
+      <div id="training-score-line" style="display: none;">Puntuación: <span id="training-score">100</span>/100</div>
+      <button class="ctrl" id="btn-training-start">Iniciar práctica</button>
+      <button class="ctrl" id="btn-training-next" style="display: none;">Siguiente práctica</button>
+    </div>
+
+    <!-- Barra inferior: botones agrupados + Enganchar/Soltar + Joysticks -->
+    <div id="joysticks">
+      <div class="bottom-controls">
+        <div class="panel">
+          <button class="ctrl active" data-cam="orbital">Orbital</button>
+          <button class="ctrl" data-cam="cabina">Cabina</button>
+          <button class="ctrl" data-cam="gancho">Gancho</button>
+        </div>
+        <div class="panel">
+          <button class="ctrl active" id="btn-day">Día</button>
+          <button class="ctrl" id="btn-night">Noche</button>
+          <button class="ctrl" id="btn-dn-auto">D/N Auto</button>
+          <select class="ctrl" id="weather-select" aria-label="Clima" title="Cambiar clima">
+            <option value="sol">Clima: Sol</option>
+            <option value="nuboso">Nuboso</option>
+            <option value="lluvia">Lluvia</option>
+            <option value="nieve">Nieve</option>
+            <option value="tormenta">Tormenta</option>
+            <option value="auto">Clima: AUTO</option>
+          </select>
+          <button class="ctrl" id="btn-sound">Sonido: OFF</button>
+        </div>
+        <div class="panel">
+          <button class="ctrl" id="btn-training">Prácticas</button>
+          <button class="ctrl" id="btn-auto">AUTO</button>
+          <button class="ctrl" id="btn-pause" aria-pressed="false" title="Congelar o reanudar la escena">PAUSAR</button>
+          <button class="ctrl stop" id="btn-stop">PARO</button>
+          <button class="ctrl" id="btn-reset" title="Liberar el paro y conservar la posición actual de la maniobra">RECUPERAR</button>
+          <button class="ctrl exit" id="btn-exit">Salir</button>
+        </div>
+      </div>
+
+      <div id="hook-actions">
+        <button class="ctrl" id="btn-attach">Enganchar / Desenganchar</button>
+      </div>
+
+      <div class="joy-wrap" id="joystick-wrap-1">
+        <div class="joy-label">Puente / Carro</div>
+        <div class="joy-base" id="joy1"><div class="joy-knob" id="joy1-knob"></div></div>
+      </div>
+      <div class="joy-wrap" id="joystick-wrap-2">
+        <div class="joy-label">Subir / Bajar</div>
+        <div class="joy-base" id="joy2"><div class="joy-knob" id="joy2-knob"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // ---------------------------------------------------------
+    // CONFIGURACIÓN BASE Y ESCENA
+    // ---------------------------------------------------------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcbd5e1);
+    scene.fog = new THREE.Fog(0xcbd5e1, 65, 220);
+
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 1024;
+    skyCanvas.height = 512;
+    const skyContext = skyCanvas.getContext('2d');
+    const skyTexture = new THREE.CanvasTexture(skyCanvas);
+    skyTexture.colorSpace = THREE.SRGBColorSpace;
+    const skyMaterial = new THREE.MeshBasicMaterial({
+      map: skyTexture,
+      color: 0xffffff,
+      side: THREE.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      fog: false,
+      toneMapped: false
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(330, 32, 16), skyMaterial);
+    skyDome.renderOrder = -1000;
+    scene.add(skyDome);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 340);
+    camera.position.set(22, 16, 26);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 4, 0);
+    controls.maxPolarAngle = Math.PI / 2 - 0.03;
+    controls.minDistance = 6;
+    controls.maxDistance = 140;
+
+   function buildIndustrialPark(options = {}) {
+      const {
+        roadX = 28,
+        roadWidth = 10,
+        fenceHalfSize = 115,
+        gateHalfWidth = 7
+      } = options;
+
+      const parkGroup = new THREE.Group();
+
+      const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92, metalness: 0.05 });
+      const laneMat = new THREE.MeshStandardMaterial({ color: 0x273244, roughness: 0.9 });
+      const roadLineMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+      const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 });
+      const curbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85 });
+      const parkRoofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, metalness: 0.2 });
+      const warehouseDoorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75, metalness: 0.55 });
+      const warehouseWindowMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.25, metalness: 0.25 });
+      const containerBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7, metalness: 0.25 });
+      const containerAmberMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.75, metalness: 0.2 });
+      const siloMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.5, metalness: 0.4 });
+      const fenceMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.6 });
+      const lampPostMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.4 });
+      const lampBulbMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.2
+      });
+
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(360, 360), asphaltMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.y = -0.04;
+      ground.receiveShadow = true;
+      parkGroup.add(ground);
+
+      const roadConfigs = [
+        { x: roadX, width: roadWidth, length: 240 },
+        { x: -92, width: 8, length: 210 },
+        { x: 98, width: 8, length: 210 }
+      ];
+      roadConfigs.forEach(({ x, width, length }) => {
+        const lane = new THREE.Mesh(new THREE.PlaneGeometry(width, length), laneMat);
+        lane.rotation.x = -Math.PI / 2;
+        lane.position.set(x, -0.02, 0);
+        lane.receiveShadow = true;
+        parkGroup.add(lane);
+
+        for (let z = -length / 2 + 10; z <= length / 2 - 10; z += 14) {
+          const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 5), roadLineMat);
+          dash.rotation.x = -Math.PI / 2;
+          dash.position.set(x, -0.01, z);
+          parkGroup.add(dash);
+        }
+
+        [-1, 1].forEach(side => {
+          const sidewalkX = x + side * (width / 2 + 1.8);
+          const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(2.6, length), sidewalkMat);
+          sidewalk.rotation.x = -Math.PI / 2;
+          sidewalk.position.set(sidewalkX, -0.005, 0);
+          sidewalk.receiveShadow = true;
+          parkGroup.add(sidewalk);
+
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, length), curbMat);
+          curb.position.set(x + side * (width / 2 + 0.14), 0.04, 0);
+          parkGroup.add(curb);
+        });
+      });
+
+      const connectorLength = 120;
+      const connectorX = -32;
+      const connectorZ = 65;
+      const connector = new THREE.Mesh(new THREE.PlaneGeometry(connectorLength, 8), laneMat);
+      connector.rotation.x = -Math.PI / 2;
+      connector.position.set(connectorX, -0.018, connectorZ);
+      connector.receiveShadow = true;
+      parkGroup.add(connector);
+      for (let x = -86; x <= 22; x += 14) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.35), roadLineMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(x, -0.008, connectorZ);
+        parkGroup.add(dash);
+      }
+      [-1, 1].forEach(side => {
+        const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(connectorLength, 2.6), sidewalkMat);
+        sidewalk.rotation.x = -Math.PI / 2;
+        sidewalk.position.set(connectorX, -0.005, connectorZ + side * 6.8);
+        sidewalk.receiveShadow = true;
+        parkGroup.add(sidewalk);
+
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(connectorLength, 0.16, 0.28), curbMat);
+        curb.position.set(connectorX, 0.04, connectorZ + side * 4.14);
+        parkGroup.add(curb);
+      });
+
+      const warehouses = [
+        { x: -50, z: -28, w: 34, h: 13, d: 42, color: 0x527e86, name: 'Aluminios del Norte' },
+        { x: -50, z: 32, w: 32, h: 12, d: 38, color: 0x9a6c55, name: 'Mecanizados del Sur' },
+        { x: 68, z: -36, w: 36, h: 14, d: 44, color: 0x65769a, name: 'Aceros Industriales' },
+        { x: 68, z: 34, w: 36, h: 12, d: 40, color: 0x798257, name: 'Tubos y Perfiles' },
+        { x: -18, z: -88, w: 54, h: 13, d: 26, color: 0x90728d, name: 'Fundición Central' },
+        { x: -12, z: 90, w: 52, h: 12, d: 26, color: 0xa17a4b, name: 'Logística Metalúrgica' }
+      ];
+
+      warehouses.forEach(cfg => {
+        const warehouseWallMat = new THREE.MeshStandardMaterial({
+          color: cfg.color,
+          roughness: 0.85,
+          metalness: 0.15
+        });
+        const body = new THREE.Mesh(new THREE.BoxGeometry(cfg.w, cfg.h, cfg.d), warehouseWallMat);
+        body.position.set(cfg.x, cfg.h / 2 - 0.04, cfg.z);
+        body.castShadow = true;
+        body.receiveShadow = true;
+        parkGroup.add(body);
+
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(cfg.w + 0.8, 0.7, cfg.d + 0.8), parkRoofMat);
+        roof.position.set(cfg.x, cfg.h + 0.3, cfg.z);
+        roof.castShadow = true;
+        parkGroup.add(roof);
+
+        const facadeZ = cfg.z + cfg.d / 2 + 0.025;
+        const doorCount = Math.max(2, Math.round(cfg.w / 20));
+        const doorY = 2.85;
+        for (let i = 0; i < doorCount; i++) {
+          const doorX = cfg.x - cfg.w / 2 + (i + 1) * cfg.w / (doorCount + 1);
+          const frame = new THREE.Mesh(new THREE.BoxGeometry(5, 5.6, 0.12), fenceMat);
+          frame.position.set(doorX, doorY, facadeZ + 0.05);
+          parkGroup.add(frame);
+
+          const door = new THREE.Mesh(new THREE.BoxGeometry(4.55, 5.15, 0.05), warehouseDoorMat);
+          door.position.set(doorX, doorY, facadeZ + 0.13);
+          parkGroup.add(door);
+
+          [-1.8, -0.6, 0.6, 1.8].forEach(offsetY => {
+            const slat = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.035, 0.025), parkRoofMat);
+            slat.position.set(doorX, doorY + offsetY, facadeZ + 0.17);
+            parkGroup.add(slat);
+          });
+        }
+
+        const windowCount = Math.floor(cfg.w / 8);
+        const windowY = cfg.h - 2.2;
+        const windowMargin = cfg.w * 0.14;
+        for (let i = 0; i < windowCount; i++) {
+          const windowX = cfg.x - cfg.w / 2 + windowMargin +
+            i * (cfg.w - windowMargin * 2) / (windowCount - 1);
+          const windowFrame = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.35, 0.12), fenceMat);
+          windowFrame.position.set(windowX, windowY, facadeZ + 0.05);
+          parkGroup.add(windowFrame);
+
+          const windowPane = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.05, 0.05), warehouseWindowMat);
+          windowPane.position.set(windowX, windowY, facadeZ + 0.13);
+          parkGroup.add(windowPane);
+
+          const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 0.025), parkRoofMat);
+          mullion.position.set(windowX, windowY, facadeZ + 0.17);
+          parkGroup.add(mullion);
+        }
+
+        const sideWindowCount = Math.max(2, Math.floor(cfg.d / 12));
+        const sideWindowY = cfg.h - 2.15;
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < sideWindowCount; i++) {
+            const windowZ = cfg.z - cfg.d / 2 + (i + 1) * cfg.d / (sideWindowCount + 1);
+            const sideX = cfg.x + side * (cfg.w / 2 + 0.05);
+            const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.55, 3.7), fenceMat);
+            frame.position.set(sideX, sideWindowY, windowZ);
+            parkGroup.add(frame);
+
+            const pane = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.17, 3.3), warehouseWindowMat);
+            pane.position.set(cfg.x + side * (cfg.w / 2 + 0.13), sideWindowY, windowZ);
+            parkGroup.add(pane);
+
+            const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.17, 0.06), parkRoofMat);
+            mullion.position.set(cfg.x + side * (cfg.w / 2 + 0.17), sideWindowY, windowZ);
+            parkGroup.add(mullion);
+          }
+        }
+
+        const signCanvas = document.createElement('canvas');
+        signCanvas.width = 1200;
+        signCanvas.height = 180;
+        const signContext = signCanvas.getContext('2d');
+        signContext.fillStyle = '#0f172a';
+        signContext.fillRect(0, 0, signCanvas.width, signCanvas.height);
+        signContext.strokeStyle = '#facc15';
+        signContext.lineWidth = 14;
+        signContext.strokeRect(8, 8, signCanvas.width - 16, signCanvas.height - 16);
+        signContext.textAlign = 'center';
+        signContext.textBaseline = 'middle';
+        signContext.fillStyle = '#fef3c7';
+        signContext.font = 'bold 52px sans-serif';
+        signContext.fillText(cfg.name, signCanvas.width / 2, 63, signCanvas.width - 80);
+        signContext.fillStyle = '#cbd5e1';
+        signContext.font = 'bold 24px sans-serif';
+        signContext.fillText('NAVE INDUSTRIAL', signCanvas.width / 2, 137);
+
+        const signWidth = Math.min(17, cfg.w - 6);
+        const sign = new THREE.Group();
+        sign.position.set(cfg.x, 7.3, facadeZ + 0.18);
+        const signPlate = new THREE.Mesh(
+          new THREE.BoxGeometry(signWidth, 2.2, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.2 })
+        );
+        sign.add(signPlate);
+        const signFace = new THREE.Mesh(
+          new THREE.PlaneGeometry(signWidth - 0.2, 2.0),
+          new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) })
+        );
+        signFace.position.z = 0.075;
+        sign.add(signFace);
+        parkGroup.add(sign);
+      });
+
+      const trafficCars = [];
+      const carBodyMats = [
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.3 }),
+        new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45, metalness: 0.3 }),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45, metalness: 0.3 }),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.45, metalness: 0.3 })
+      ];
+      const carGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.25,
+        metalness: 0.2
+      });
+      const carTireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+      const carWheelGeo = new THREE.CylinderGeometry(0.29, 0.29, 0.2, 12);
+      carWheelGeo.rotateZ(Math.PI / 2);
+      const trafficConfigs = [
+        { lane: -1, z: -62, direction: 1, speed: 5.5 },
+        { lane: 1, z: 58, direction: -1, speed: 6.2 },
+        { lane: -1, z: 36, direction: 1, speed: 6.8 },
+        { lane: 1, z: -18, direction: -1, speed: 5.8 }
+      ];
+
+      trafficConfigs.forEach((cfg, index) => {
+        const car = new THREE.Group();
+        car.position.set(roadX + cfg.lane * 2.4, 0, cfg.z);
+        car.rotation.y = cfg.direction < 0 ? Math.PI : 0;
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 3.4), carBodyMats[index]);
+        body.position.y = 0.57;
+        body.castShadow = true;
+        car.add(body);
+
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.58, 1.8), carBodyMats[index]);
+        cabin.position.set(0, 1.08, -0.12);
+        cabin.castShadow = true;
+        car.add(cabin);
+
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.34, 0.035), carGlassMat);
+        windshield.position.set(0, 1.1, 0.81);
+        car.add(windshield);
+        const rearWindow = windshield.clone();
+        rearWindow.position.z = -1.05;
+        car.add(rearWindow);
+        [-1, 1].forEach(side => {
+          const sideWindow = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.34, 1.32), carGlassMat);
+          sideWindow.position.set(side * 0.67, 1.1, -0.12);
+          car.add(sideWindow);
+        });
+
+        [-1, 1].forEach(side => {
+          [-1, 1].forEach(axle => {
+            const wheel = new THREE.Mesh(carWheelGeo, carTireMat);
+            wheel.position.set(side * 0.87, 0.29, axle * 1.05);
+            car.add(wheel);
+          });
+
+          const headlight = new THREE.Mesh(
+            new THREE.BoxGeometry(0.24, 0.12, 0.04),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+          );
+          headlight.position.set(side * 0.52, 0.62, 1.72);
+          car.add(headlight);
+
+          const tailLight = new THREE.Mesh(
+            new THREE.BoxGeometry(0.24, 0.12, 0.04),
+            new THREE.MeshBasicMaterial({ color: 0xef4444 })
+          );
+          tailLight.position.set(side * 0.52, 0.62, -1.72);
+          car.add(tailLight);
+        });
+
+        parkGroup.add(car);
+        trafficCars.push({ mesh: car, direction: cfg.direction, speed: cfg.speed });
+      });
+
+      const containers = [
+        [-28, 12, 0],
+        [-28, 16.4, 0],
+        [48, -10, Math.PI / 2],
+        [48, 18, Math.PI / 2]
+      ];
+      containers.forEach(([x, z, rotY], i) => {
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(3.2, 2.8, 9.5),
+          i % 2 === 0 ? containerBlueMat : containerAmberMat
+        );
+        box.position.set(x, 1.36, z);
+        box.rotation.y = rotY;
+        box.castShadow = true;
+        box.receiveShadow = true;
+        parkGroup.add(box);
+      });
+
+      const silos = [
+        [-30, -64],
+        [-21, -64],
+        [52, -68]
+      ];
+      silos.forEach(([x, z]) => {
+        const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 15, 18), siloMat);
+        silo.position.set(x, 7.46, z);
+        silo.castShadow = true;
+        silo.receiveShadow = true;
+        parkGroup.add(silo);
+      });
+
+      // Valla perimetral con hueco de acceso alineado al vial en el lado norte (z = -fenceHalfSize)
+      const totalSpan = fenceHalfSize * 2;
+      const gateCenter = roadX;
+      const leftSpan = Math.max(0, (gateCenter - gateHalfWidth) - (-fenceHalfSize));
+      const rightSpan = Math.max(0, fenceHalfSize - (gateCenter + gateHalfWidth));
+
+      const fenceSegments = [
+        { x: -fenceHalfSize + leftSpan / 2, z: -fenceHalfSize, w: leftSpan, d: 0.4 },
+        { x: gateCenter + gateHalfWidth + rightSpan / 2, z: -fenceHalfSize, w: rightSpan, d: 0.4 },
+        { x: 0, z: fenceHalfSize, w: totalSpan, d: 0.4 },
+        { x: -fenceHalfSize, z: 0, w: 0.4, d: totalSpan },
+        { x: fenceHalfSize, z: 0, w: 0.4, d: totalSpan }
+      ];
+
+      fenceSegments.forEach(f => {
+        if (f.w <= 0 || f.d <= 0) return;
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(f.w, 2.4, f.d), fenceMat);
+        rail.position.set(f.x, 1.16, f.z);
+        rail.castShadow = true;
+        parkGroup.add(rail);
+      });
+
+      const lampBulbs = [];
+      const lampLeftX = roadX - roadWidth / 2 - 5;
+      const lampRightX = roadX + roadWidth / 2 + 5;
+
+      [-60, -20, 20, 60, 100].forEach(z => {
+        [lampLeftX, lampRightX].forEach(x => {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 9, 8), lampPostMat);
+          pole.position.set(x, 4.46, z);
+          pole.castShadow = true;
+          parkGroup.add(pole);
+
+          const headAssembly = new THREE.Group();
+          headAssembly.position.set(x, 8.95, z);
+          headAssembly.rotation.y = x === lampLeftX ? Math.PI : 0;
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 0.14), lampPostMat);
+          arm.position.set(-0.35, -0.1, 0);
+          headAssembly.add(arm);
+          const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.25, 0.45), lampBulbMat);
+          head.position.x = -0.35;
+          headAssembly.add(head);
+          parkGroup.add(headAssembly);
+          lampBulbs.push(head);
+        });
+      });
+
+      scene.add(parkGroup);
+      return { parkGroup, lampBulbs, lampBulbMat, trafficCars };
+    }
+     const industrialPark = buildIndustrialPark();
+    // ---------------------------------------------------------
+    // ILUMINACIÓN (Día / Noche / Auto)
+    // ---------------------------------------------------------
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x475569, 0.85);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff7ed, 1.0);
+    sunLight.position.set(20, 35, 18);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 90;
+    sunLight.shadow.camera.left = -35;
+    sunLight.shadow.camera.right = 35;
+    sunLight.shadow.camera.top = 35;
+    sunLight.shadow.camera.bottom = -35;
+    scene.add(sunLight);
+
+    const HALL_W = 28;
+    const HALL_L = 62;
+
+    function isInsideWarehouse(x, z) {
+      return Math.abs(x) < HALL_W / 2 + 1 && Math.abs(z) < HALL_L / 2 + 1;
+    }
+
+    function randomOutsideWarehouse(minY, maxY) {
+      let x;
+      let z;
+      do {
+        x = (Math.random() - 0.5) * 180;
+        z = (Math.random() - 0.5) * 180;
+      } while (isInsideWarehouse(x, z));
+      return { x, y: minY + Math.random() * (maxY - minY), z };
+    }
+
+    const weatherProfiles = {
+      sol: {
+        zenithDay: 0x135ba8, horizonDay: 0x62a8e5, zenithNight: 0x08162e, horizonNight: 0x24334d,
+        cloudColor: 0xf8fafc, clouds: false, ambient: 1, sunlight: 1, sunVisibility: 1,
+        precipitation: 'none', fogNear: 65, fogFar: 220, lightColor: 0xfff7ed
+      },
+      nuboso: {
+        zenithDay: 0x71859b, horizonDay: 0xb9c5d0, zenithNight: 0x111827, horizonNight: 0x343d4b,
+        cloudColor: 0xcbd5e1, clouds: true, ambient: 0.82, sunlight: 0.58, sunVisibility: 0.12,
+        precipitation: 'none', fogNear: 55, fogFar: 190, lightColor: 0xe2e8f0
+      },
+      lluvia: {
+        zenithDay: 0x45566b, horizonDay: 0x8795a5, zenithNight: 0x111827, horizonNight: 0x2b3441,
+        cloudColor: 0x64748b, clouds: true, ambient: 0.62, sunlight: 0.32, sunVisibility: 0,
+        precipitation: 'rain', rainSpeed: 25, fogNear: 40, fogFar: 155, lightColor: 0xcbd5e1
+      },
+      nieve: {
+        zenithDay: 0x849bb2, horizonDay: 0xd8e4ee, zenithNight: 0x182337, horizonNight: 0x48576a,
+        cloudColor: 0xe2e8f0, clouds: true, ambient: 0.9, sunlight: 0.48, sunVisibility: 0.08,
+        precipitation: 'snow', snowSpeed: 2.6, fogNear: 50, fogFar: 180, lightColor: 0xe2e8f0
+      },
+      tormenta: {
+        zenithDay: 0x293545, horizonDay: 0x596574, zenithNight: 0x090d16, horizonNight: 0x202833,
+        cloudColor: 0x475569, clouds: true, ambient: 0.4, sunlight: 0.16, sunVisibility: 0,
+        precipitation: 'rain', rainSpeed: 34, fogNear: 32, fogFar: 125, lightColor: 0x94a3b8
+      }
+    };
+    const weatherSelect = document.getElementById('weather-select');
+    let weatherMode = 'sol';
+    let weatherAuto = false;
+    let weatherAutoTimer = 0;
+    let weatherCycleIndex = 0;
+    const weatherCycle = ['sol', 'nuboso', 'lluvia', 'nieve', 'tormenta'];
+    const weatherZenithDay = new THREE.Color();
+    const weatherHorizonDay = new THREE.Color();
+    const skyZenithColor = new THREE.Color();
+    const skyHorizonColor = new THREE.Color();
+    const skyMidColor = new THREE.Color();
+    const warehouseFloodlights = [];
+    let lastSkyTextureKey = '';
+
+    const cloudMaterial = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 1 });
+    const cloudGeometry = new THREE.SphereGeometry(1, 10, 8);
+    const cloudGroup = new THREE.Group();
+    const cloudLayout = [
+      [-82, 56, -72], [-32, 67, -88], [30, 61, -75], [82, 70, -42],
+      [-88, 68, 12], [-42, 59, 45], [24, 72, 36], [82, 58, 78],
+      [-12, 75, 94], [57, 66, -4]
+    ];
+    cloudLayout.forEach(([x, y, z], index) => {
+      const cloud = new THREE.Group();
+      cloud.position.set(x, y, z);
+      const puffCount = 3 + (index % 3);
+      for (let i = 0; i < puffCount; i++) {
+        const puff = new THREE.Mesh(cloudGeometry, cloudMaterial);
+        puff.position.set((i - (puffCount - 1) / 2) * 4.1, i % 2 ? 0.8 : 0, (i % 2) * 1.2);
+        puff.scale.set(5.2 + (i % 2) * 1.5, 2.4 + (i % 3) * 0.35, 3.6 + (i % 2) * 0.8);
+        cloud.add(puff);
+      }
+      cloudGroup.add(cloud);
+    });
+    cloudGroup.visible = false;
+    scene.add(cloudGroup);
+
+    const rainDropCount = 480;
+    const rainPositions = new Float32Array(rainDropCount * 6);
+    for (let i = 0; i < rainDropCount; i++) {
+      const offset = i * 6;
+      const { x, y, z } = randomOutsideWarehouse(2, 74);
+      rainPositions.set([x, y, z, x - 0.08, y - 1.35, z + 0.04], offset);
+    }
+    const rainGeometry = new THREE.BufferGeometry();
+    const rainPositionAttribute = new THREE.BufferAttribute(rainPositions, 3);
+    rainPositionAttribute.setUsage(THREE.DynamicDrawUsage);
+    rainGeometry.setAttribute('position', rainPositionAttribute);
+    const rainMaterial = new THREE.LineBasicMaterial({
+      color: 0xcbdcf4,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false
+    });
+    const rain = new THREE.LineSegments(rainGeometry, rainMaterial);
+    rain.visible = false;
+    rain.frustumCulled = false;
+    scene.add(rain);
+
+    const snowflakeCount = 300;
+    const snowPositions = new Float32Array(snowflakeCount * 3);
+    const snowSpeeds = new Float32Array(snowflakeCount);
+    for (let i = 0; i < snowflakeCount; i++) {
+      const offset = i * 3;
+      const position = randomOutsideWarehouse(2, 72);
+      snowPositions[offset] = position.x;
+      snowPositions[offset + 1] = position.y;
+      snowPositions[offset + 2] = position.z;
+      snowSpeeds[i] = 0.65 + Math.random() * 0.8;
+    }
+    const snowGeometry = new THREE.BufferGeometry();
+    const snowPositionAttribute = new THREE.BufferAttribute(snowPositions, 3);
+    snowPositionAttribute.setUsage(THREE.DynamicDrawUsage);
+    snowGeometry.setAttribute('position', snowPositionAttribute);
+    const snowMaterial = new THREE.PointsMaterial({
+      color: 0xf8fafc,
+      size: 0.24,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false
+    });
+    const snow = new THREE.Points(snowGeometry, snowMaterial);
+    snow.visible = false;
+    snow.frustumCulled = false;
+    scene.add(snow);
+
+    let lightningCountdown = 5;
+    let lightningRemaining = 0;
+    function updateSkyTexture(profile, sunFactor) {
+      const key = `${weatherMode}:${Math.round(sunFactor * 100)}`;
+      if (key === lastSkyTextureKey) return;
+      lastSkyTextureKey = key;
+
+      skyZenithColor.setHex(profile.zenithNight).lerp(
+        weatherZenithDay.setHex(profile.zenithDay),
+        sunFactor
+      );
+      skyHorizonColor.setHex(profile.horizonNight).lerp(
+        weatherHorizonDay.setHex(profile.horizonDay),
+        sunFactor
+      );
+      skyMidColor.copy(skyHorizonColor).lerp(skyZenithColor, 0.42);
+
+      const gradient = skyContext.createLinearGradient(0, 0, 0, skyCanvas.height);
+      gradient.addColorStop(0, `#${skyZenithColor.getHexString(THREE.SRGBColorSpace)}`);
+      gradient.addColorStop(0.48, `#${skyMidColor.getHexString(THREE.SRGBColorSpace)}`);
+      gradient.addColorStop(1, `#${skyHorizonColor.getHexString(THREE.SRGBColorSpace)}`);
+      skyContext.fillStyle = gradient;
+      skyContext.fillRect(0, 0, skyCanvas.width, skyCanvas.height);
+
+      const sunStrength = profile.sunVisibility * sunFactor;
+      if (sunStrength > 0.01) {
+        const glow = skyContext.createRadialGradient(760, 145, 4, 760, 145, 120);
+        glow.addColorStop(0, `rgba(255, 244, 204, ${sunStrength * 0.9})`);
+        glow.addColorStop(0.18, `rgba(255, 226, 164, ${sunStrength * 0.48})`);
+        glow.addColorStop(1, 'rgba(255, 226, 164, 0)');
+        skyContext.fillStyle = glow;
+        skyContext.fillRect(640, 25, 240, 240);
+      }
+      skyTexture.needsUpdate = true;
+    }
+
+    function updateWeatherEffects(sunFactor, dt, now) {
+      if (weatherAuto) {
+        weatherAutoTimer -= dt;
+        if (weatherAutoTimer <= 0) {
+          weatherCycleIndex = (weatherCycleIndex + 1) % weatherCycle.length;
+          weatherMode = weatherCycle[weatherCycleIndex];
+          weatherAutoTimer = 8;
+          lightningCountdown = 1.5;
+          lightningRemaining = 0;
+        }
+      }
+      const profile = weatherProfiles[weatherMode];
+      updateSkyTexture(profile, sunFactor);
+      scene.background.copy(skyHorizonColor);
+      scene.fog.color.copy(skyHorizonColor);
+      scene.fog.near = profile.fogNear;
+      scene.fog.far = profile.fogFar;
+      cloudMaterial.color.setHex(profile.cloudColor);
+      cloudGroup.visible = profile.clouds;
+      cloudGroup.position.x = Math.sin(now * 0.00008) * 3;
+      rain.visible = profile.precipitation === 'rain';
+      snow.visible = profile.precipitation === 'snow';
+      const interiorLightsOn = profile.precipitation !== 'none';
+      warehouseFloodlights.forEach(({ light, lensMaterial }) => {
+        light.intensity = interiorLightsOn ? 120 : 0;
+        lensMaterial.emissiveIntensity = interiorLightsOn ? 3 : 0;
+      });
+
+      let flash = 0;
+      if (weatherMode === 'tormenta') {
+        lightningCountdown -= dt;
+        if (lightningCountdown <= 0) {
+          lightningRemaining = 0.2;
+          lightningCountdown = 4 + Math.random() * 7;
+        }
+        if (lightningRemaining > 0) {
+          flash = Math.min(1, lightningRemaining / 0.08);
+          lightningRemaining = Math.max(0, lightningRemaining - dt);
+        }
+      }
+      skyMaterial.color.setScalar(1 + flash * 3);
+      hemiLight.intensity = (0.22 + sunFactor * 0.65) * profile.ambient + flash * 1.5;
+      sunLight.intensity = sunFactor * 1.05 * profile.sunlight + flash * 2.5;
+      sunLight.color.setHex(profile.lightColor);
+      rainMaterial.opacity = weatherMode === 'tormenta' ? 0.82 : 0.58;
+      industrialPark.lampBulbMat.emissiveIntensity = 0.25 + (1 - sunFactor) * 2.4;
+
+      if (rain.visible) {
+        const fallSpeed = profile.rainSpeed;
+        for (let i = 0; i < rainDropCount; i++) {
+          const offset = i * 6;
+          let x = rainPositions[offset] + dt * (weatherMode === 'tormenta' ? 2.4 : 0.8);
+          let y = rainPositions[offset + 1] - fallSpeed * dt;
+          let z = rainPositions[offset + 2];
+          if (y < 1 || isInsideWarehouse(x, z)) {
+            const spawn = randomOutsideWarehouse(62, 80);
+            x = spawn.x;
+            y = spawn.y;
+            z = spawn.z;
+          }
+          rainPositions[offset] = x;
+          rainPositions[offset + 1] = y;
+          rainPositions[offset + 2] = z;
+          rainPositions[offset + 3] = x - 0.08;
+          rainPositions[offset + 4] = y - 1.35;
+          rainPositions[offset + 5] = z + 0.04;
+        }
+        rainPositionAttribute.needsUpdate = true;
+      }
+      if (snow.visible) {
+        for (let i = 0; i < snowflakeCount; i++) {
+          const offset = i * 3;
+          snowPositions[offset] += Math.sin(now * 0.001 + i) * 0.12 * dt;
+          snowPositions[offset + 1] -= snowSpeeds[i] * profile.snowSpeed * dt;
+          snowPositions[offset + 2] += Math.cos(now * 0.0008 + i) * 0.08 * dt;
+          if (snowPositions[offset + 1] < 1 ||
+              isInsideWarehouse(snowPositions[offset], snowPositions[offset + 2])) {
+            const spawn = randomOutsideWarehouse(60, 75);
+            snowPositions[offset] = spawn.x;
+            snowPositions[offset + 1] = spawn.y;
+            snowPositions[offset + 2] = spawn.z;
+          }
+        }
+        snowPositionAttribute.needsUpdate = true;
+      }
+    }
+
+    weatherSelect.addEventListener('change', () => {
+      weatherAuto = weatherSelect.value === 'auto';
+      if (weatherAuto) {
+        weatherCycleIndex = 0;
+        weatherMode = weatherCycle[weatherCycleIndex];
+        weatherAutoTimer = 8;
+      } else {
+        weatherMode = weatherSelect.value;
+      }
+      lightningCountdown = 1.5;
+      lightningRemaining = 0;
+    });
+
+    let timeOfDay = 0.25;
+    let dnMode = 'day';
+
+    // ---------------------------------------------------------
+    // NAVE INDUSTRIAL
+    // ---------------------------------------------------------
+    const WALL_H = 12.5;
+    const RAIL_Y = 10.2;
+
+    function createFloorTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 2048;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.22)';
+      ctx.lineWidth = 3;
+      for (let x = 0; x <= c.width; x += 128) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, c.height); ctx.stroke();
+      }
+      for (let y = 0; y <= c.height; y += 128) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke();
+      }
+
+      const pw = 120;
+      ctx.fillStyle = '#0f766e';
+      ctx.fillRect(36, 0, pw, c.height);
+      ctx.fillStyle = '#f8fafc';
+      for (let y = 30; y < c.height; y += 90) {
+        ctx.fillRect(52, y, pw - 32, 36);
+      }
+
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(210, 0); ctx.lineTo(210, c.height);
+      ctx.moveTo(560, 0); ctx.lineTo(560, c.height);
+      ctx.stroke();
+
+      ctx.setLineDash([28, 18]);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(230, 740, 310, 560);
+      ctx.setLineDash([]);
+
+      ctx.save();
+      ctx.translate(770, 1024);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.55)';
+      ctx.font = 'bold 54px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ALMACÉN DE HIERROS', 0, 0);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: createFloorTexture(),
+      roughness: 0.95,
+      metalness: 0.0
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL_W, HALL_L), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x8195a6, roughness: 0.9, metalness: 0.05 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.4 });
+    const hallWindowGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.25,
+      metalness: 0.25
+    });
+    const craneYellowMat = new THREE.MeshStandardMaterial({ color: 0xd9a312, roughness: 0.65, metalness: 0.25 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.7 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.8 });
+
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, WALL_H, HALL_L), wallMat);
+    leftWall.name = 'muro lateral izquierdo';
+    leftWall.position.set(-HALL_W / 2, WALL_H / 2, 0);
+    leftWall.castShadow = true;
+    leftWall.receiveShadow = false;
+    scene.add(leftWall);
+
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, WALL_H, HALL_L), wallMat);
+    rightWall.name = 'muro lateral derecho';
+    rightWall.position.set(HALL_W / 2, WALL_H / 2, 0);
+    rightWall.castShadow = true;
+    rightWall.receiveShadow = false;
+    scene.add(rightWall);
+
+    function addHallSideWindows(wallX, face) {
+      for (let z = -25.375; z <= 25.375; z += 7.25) {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.55, 4.1), steelMat);
+        frame.position.set(wallX + face * 0.25, WALL_H - 2.2, z);
+        scene.add(frame);
+
+        const pane = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.17, 3.7), hallWindowGlassMat);
+        pane.position.set(wallX + face * 0.32, WALL_H - 2.2, z);
+        scene.add(pane);
+
+        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.17, 0.07), railMat);
+        mullion.position.set(wallX + face * 0.36, WALL_H - 2.2, z);
+        scene.add(mullion);
+      }
+    }
+    [-HALL_W / 2, HALL_W / 2].forEach(wallX => {
+      [-1, 1].forEach(face => addHallSideWindows(wallX, face));
+    });
+
+    const craneStaticObstacles = [leftWall, rightWall];
+
+    function buildEndWall(zPos, doorLabel) {
+      const g = new THREE.Group();
+      const pillarW = 7.5;
+      const doorW = HALL_W - pillarW * 2;
+      const doorH = 7.2;
+
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(pillarW, WALL_H, 0.45), wallMat);
+      pL.name = 'pilar de nave';
+      pL.position.set(-HALL_W / 2 + pillarW / 2, WALL_H / 2, zPos);
+      g.add(pL);
+
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(pillarW, WALL_H, 0.45), wallMat);
+      pR.name = 'pilar de nave';
+      pR.position.set(HALL_W / 2 - pillarW / 2, WALL_H / 2, zPos);
+      g.add(pR);
+
+      const header = new THREE.Mesh(new THREE.BoxGeometry(doorW, WALL_H - doorH, 0.45), wallMat);
+      header.name = 'dintel de nave';
+      header.position.set(0, doorH + (WALL_H - doorH) / 2, zPos);
+      g.add(header);
+
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.7 });
+      const topF = new THREE.Mesh(new THREE.BoxGeometry(doorW + 0.4, 0.35, 0.6), frameMat);
+      topF.name = 'marco de puerta';
+      topF.position.set(0, doorH, zPos);
+      g.add(topF);
+
+      const signCanvas = document.createElement('canvas');
+      signCanvas.width = 1280;
+      signCanvas.height = 256;
+      const signContext = signCanvas.getContext('2d');
+      signContext.fillStyle = '#1e293b';
+      signContext.fillRect(0, 0, signCanvas.width, signCanvas.height);
+      signContext.strokeStyle = '#facc15';
+      signContext.lineWidth = 12;
+      signContext.strokeRect(8, 8, signCanvas.width - 16, signCanvas.height - 16);
+      signContext.textAlign = 'center';
+      signContext.textBaseline = 'middle';
+      signContext.fillStyle = '#fde68a';
+      signContext.font = 'bold 64px sans-serif';
+      signContext.fillText('ALMACEN DE TUBOS', signCanvas.width / 2, 78);
+      signContext.fillStyle = '#ffffff';
+      signContext.font = 'bold 58px sans-serif';
+      signContext.fillText(doorLabel, signCanvas.width / 2, 180);
+
+      const signGroup = new THREE.Group();
+      signGroup.position.set(0, 9.55, zPos + Math.sign(zPos) * 0.27);
+      signGroup.rotation.y = zPos < 0 ? 0 : Math.PI;
+      const signPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(11.8, 2.2, 0.16),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.2 })
+      );
+      signPlate.castShadow = true;
+      signGroup.add(signPlate);
+
+      const signTexture = new THREE.CanvasTexture(signCanvas);
+      signTexture.colorSpace = THREE.SRGBColorSpace;
+      const signFaceMaterial = new THREE.MeshBasicMaterial({
+        map: signTexture,
+        side: THREE.DoubleSide
+      });
+      const signFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.6, 2.16),
+        signFaceMaterial
+      );
+      signFace.position.z = 0.11;
+      signGroup.add(signFace);
+      const signBackFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.6, 2.16),
+        signFaceMaterial
+      );
+      signBackFace.position.z = -0.11;
+      signBackFace.rotation.y = Math.PI;
+      signGroup.add(signBackFace);
+      g.add(signGroup);
+
+      scene.add(g);
+      craneStaticObstacles.push(...g.children);
+    }
+    buildEndWall(-HALL_L / 2, 'ENTRADA');
+    buildEndWall(HALL_L / 2, 'SALIDA');
+
+    const officeWidth = 2.0;
+    const officeDepth = 5.0;
+    const officeHeight = 2.8;
+    const officeX = -11.35;
+    const officeZ = 27.8;
+    const officeGroup = new THREE.Group();
+    officeGroup.position.set(officeX, 0, officeZ);
+    scene.add(officeGroup);
+
+    const officeWallMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.85 });
+    const officeTrimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.35 });
+    const officeGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      roughness: 0.22,
+      metalness: 0.15,
+      transparent: true,
+      opacity: 0.8
+    });
+    const officeCollisionMeshes = [];
+    const officeWallThickness = 0.14;
+    const officeDoorWidth = 0.85;
+    const officeDoorHeight = 2.12;
+    const officeFrontZ = -officeDepth / 2;
+
+    function addOfficePart(geometry, material, position, name, isObstacle = false) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(...position);
+      mesh.name = name;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      officeGroup.add(mesh);
+      if (isObstacle) officeCollisionMeshes.push(mesh);
+      return mesh;
+    }
+
+    addOfficePart(
+      new THREE.BoxGeometry(officeWidth + 0.16, 0.14, officeDepth + 0.16),
+      officeTrimMat,
+      [0, 0.04, 0],
+      'base de la oficina'
+    );
+    addOfficePart(
+      new THREE.BoxGeometry(officeWallThickness, officeHeight, officeDepth),
+      officeWallMat,
+      [-officeWidth / 2, officeHeight / 2, 0],
+      'pared izquierda de la oficina',
+      true
+    );
+    addOfficePart(
+      new THREE.BoxGeometry(officeWallThickness, officeHeight, officeDepth),
+      officeWallMat,
+      [officeWidth / 2, officeHeight / 2, 0],
+      'pared derecha de la oficina',
+      true
+    );
+    addOfficePart(
+      new THREE.BoxGeometry(officeWidth, officeHeight, officeWallThickness),
+      officeWallMat,
+      [0, officeHeight / 2, officeDepth / 2],
+      'pared trasera de la oficina',
+      true
+    );
+    const officeSideWallWidth = (officeWidth - officeDoorWidth) / 2;
+    [-1, 1].forEach(side => {
+      addOfficePart(
+        new THREE.BoxGeometry(officeSideWallWidth, officeHeight, officeWallThickness),
+        officeWallMat,
+        [side * (officeDoorWidth + officeSideWallWidth) / 2, officeHeight / 2, officeFrontZ],
+        'pared frontal de la oficina',
+        true
+      );
+    });
+    addOfficePart(
+      new THREE.BoxGeometry(officeDoorWidth, officeHeight - officeDoorHeight, officeWallThickness),
+      officeWallMat,
+      [0, officeDoorHeight + (officeHeight - officeDoorHeight) / 2, officeFrontZ],
+      'dintel de la oficina',
+      true
+    );
+    addOfficePart(
+      new THREE.BoxGeometry(officeWidth + 0.24, 0.2, officeDepth + 0.24),
+      officeTrimMat,
+      [0, officeHeight + 0.1, 0],
+      'techo de la oficina',
+      true
+    );
+
+    [-1, 1].forEach(side => {
+      [-0.95, 0.95].forEach(windowZ => {
+        addOfficePart(
+          new THREE.BoxGeometry(0.16, 1.08, 1.5),
+          officeTrimMat,
+          [side * (officeWidth / 2 + 0.015), 1.62, windowZ],
+          'marco de ventana de oficina'
+        );
+        addOfficePart(
+          new THREE.BoxGeometry(0.18, 0.88, 1.3),
+          officeGlassMat,
+          [side * (officeWidth / 2 + 0.035), 1.62, windowZ],
+          'ventana de oficina'
+        );
+      });
+    });
+
+    const officeDoorPivot = new THREE.Group();
+    officeDoorPivot.position.set(-officeDoorWidth / 2, 0, officeFrontZ - 0.08);
+    officeGroup.add(officeDoorPivot);
+    const officeDoor = new THREE.Mesh(
+      new THREE.BoxGeometry(officeDoorWidth, officeDoorHeight, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 })
+    );
+    officeDoor.name = 'puerta de la oficina';
+    officeDoor.position.set(officeDoorWidth / 2, officeDoorHeight / 2, 0);
+    officeDoor.castShadow = true;
+    officeDoorPivot.add(officeDoor);
+    officeCollisionMeshes.push(officeDoor);
+
+    const officeSignCanvas = document.createElement('canvas');
+    officeSignCanvas.width = 512;
+    officeSignCanvas.height = 160;
+    const officeSignContext = officeSignCanvas.getContext('2d');
+    officeSignContext.fillStyle = '#1e293b';
+    officeSignContext.fillRect(0, 0, officeSignCanvas.width, officeSignCanvas.height);
+    officeSignContext.strokeStyle = '#facc15';
+    officeSignContext.lineWidth = 10;
+    officeSignContext.strokeRect(5, 5, officeSignCanvas.width - 10, officeSignCanvas.height - 10);
+    officeSignContext.fillStyle = '#fef3c7';
+    officeSignContext.font = 'bold 76px sans-serif';
+    officeSignContext.textAlign = 'center';
+    officeSignContext.textBaseline = 'middle';
+    officeSignContext.fillText('OFICINA', officeSignCanvas.width / 2, officeSignCanvas.height / 2);
+    addOfficePart(
+      new THREE.BoxGeometry(1.72, 0.62, 0.1),
+      officeTrimMat,
+      [0, 2.43, officeFrontZ - 0.1],
+      'letrero de la oficina'
+    );
+    const officeSignFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.62, 0.52),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(officeSignCanvas) })
+    );
+    officeSignFace.position.set(0, 2.43, officeFrontZ - 0.155);
+    officeSignFace.rotation.y = Math.PI;
+    officeGroup.add(officeSignFace);
+
+    const pedestrianGroup = new THREE.Group();
+    pedestrianGroup.name = 'operario en zona peatonal';
+    pedestrianGroup.visible = false;
+    pedestrianGroup.rotation.y = Math.PI;
+    scene.add(pedestrianGroup);
+    const pedestrianVestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
+    const pedestrianPantsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.8 });
+    const pedestrianHelmetMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+    const pedestrianSkinMat = new THREE.MeshStandardMaterial({ color: 0xd6a77a, roughness: 0.9 });
+    const pedestrianTorso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.25), pedestrianVestMat);
+    pedestrianTorso.position.y = 0.68;
+    pedestrianGroup.add(pedestrianTorso);
+    const pedestrianReflectiveStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.43, 0.07, 0.26),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    pedestrianReflectiveStripe.position.y = 0.7;
+    pedestrianGroup.add(pedestrianReflectiveStripe);
+    const pedestrianHead = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), pedestrianSkinMat);
+    pedestrianHead.position.set(0, 1.08, 0);
+    pedestrianGroup.add(pedestrianHead);
+    const pedestrianHelmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), pedestrianHelmetMat);
+    pedestrianHelmet.position.y = 1.16;
+    pedestrianGroup.add(pedestrianHelmet);
+    const pedestrianLegPivots = [];
+    [-0.13, 0.13].forEach(x => {
+      const leg = new THREE.Group();
+      leg.position.set(x, 0.44, 0);
+      const legMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.16), pedestrianPantsMat);
+      legMesh.position.y = -0.2;
+      leg.add(legMesh);
+      pedestrianGroup.add(leg);
+      pedestrianLegPivots.push(leg);
+    });
+    const pedestrianArmPivots = [];
+    [-0.27, 0.27].forEach(x => {
+      const arm = new THREE.Group();
+      arm.position.set(x, 0.82, 0);
+      const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.4, 0.15), pedestrianVestMat);
+      armMesh.position.y = -0.18;
+      arm.add(armMesh);
+      pedestrianGroup.add(arm);
+      pedestrianArmPivots.push(arm);
+    });
+    pedestrianGroup.position.set(officeX, 0.03, officeZ + officeFrontZ - 0.6);
+    craneStaticObstacles.push(...officeCollisionMeshes, pedestrianGroup);
+
+    const pedestrianStartZ = officeZ + officeFrontZ - 0.6;
+    const pedestrianTurnZ = 7.5;
+    let pedestrianZ = pedestrianStartZ;
+    let pedestrianPhase = 'waiting';
+    let pedestrianTimer = 10;
+    let pedestrianTurnElapsed = 0;
+    function updatePedestrian(dt, now) {
+      if (pedestrianPhase === 'waiting') {
+        pedestrianTimer -= dt;
+        if (pedestrianTimer <= 0) {
+          pedestrianGroup.visible = true;
+          pedestrianGroup.rotation.y = Math.PI;
+          pedestrianPhase = 'walkingOut';
+        }
+      } else if (pedestrianPhase === 'walkingOut') {
+        pedestrianZ = Math.max(pedestrianTurnZ, pedestrianZ - 1.15 * dt);
+        if (pedestrianZ === pedestrianTurnZ) {
+          pedestrianPhase = 'stopped';
+          pedestrianTimer = 1.6;
+        }
+      } else if (pedestrianPhase === 'stopped') {
+        pedestrianTimer -= dt;
+        if (pedestrianTimer <= 0) {
+          pedestrianPhase = 'turning';
+          pedestrianTurnElapsed = 0;
+        }
+      } else if (pedestrianPhase === 'turning') {
+        pedestrianTurnElapsed += dt;
+        const progress = Math.min(pedestrianTurnElapsed / 0.85, 1);
+        pedestrianGroup.rotation.y = Math.PI + progress * Math.PI;
+        if (progress === 1) pedestrianPhase = 'walkingBack';
+      } else if (pedestrianPhase === 'walkingBack') {
+        pedestrianZ = Math.min(pedestrianStartZ, pedestrianZ + 1.15 * dt);
+        if (pedestrianZ === pedestrianStartZ) pedestrianPhase = 'entering';
+      } else if (pedestrianPhase === 'entering') {
+        const insideZ = officeZ + officeFrontZ + 1.1;
+        pedestrianZ = Math.min(insideZ, pedestrianZ + 0.9 * dt);
+        if (pedestrianZ === insideZ) {
+          pedestrianGroup.visible = false;
+          pedestrianPhase = 'waiting';
+          pedestrianTimer = 10;
+        }
+      }
+
+      const isWalking = pedestrianPhase === 'walkingOut' ||
+        pedestrianPhase === 'walkingBack' || pedestrianPhase === 'entering';
+      if (isWalking) {
+        const stride = Math.sin(now * 0.012) * 0.55;
+        pedestrianLegPivots[0].rotation.x = stride;
+        pedestrianLegPivots[1].rotation.x = -stride;
+        pedestrianArmPivots[0].rotation.x = -stride * 0.65;
+        pedestrianArmPivots[1].rotation.x = stride * 0.65;
+      } else {
+        pedestrianLegPivots.forEach(leg => { leg.rotation.x = 0; });
+        pedestrianArmPivots.forEach(arm => { arm.rotation.x = 0; });
+      }
+      pedestrianGroup.position.set(officeX, 0.03, pedestrianZ);
+
+      const nearDoor = pedestrianZ >= pedestrianStartZ - 1.5;
+      const doorOpen = pedestrianPhase === 'walkingOut' && nearDoor ||
+        pedestrianPhase === 'entering' ||
+        pedestrianPhase === 'walkingBack' && nearDoor;
+      officeDoorPivot.rotation.y = THREE.MathUtils.damp(
+        officeDoorPivot.rotation.y,
+        doorOpen ? 1.15 : 0,
+        7,
+        dt
+      );
+    }
+
+    function addWarehouseAccessMarking(z, label, color) {
+      const lane = new THREE.Mesh(new THREE.PlaneGeometry(8.5, 34), new THREE.MeshStandardMaterial({
+        color: 0x273244,
+        roughness: 0.9
+      }));
+      lane.rotation.x = -Math.PI / 2;
+      lane.position.set(-3.8, -0.022, z);
+      scene.add(lane);
+
+      const arrowShape = new THREE.Shape();
+      arrowShape.moveTo(-1.1, -1.5);
+      arrowShape.lineTo(0, 1.5);
+      arrowShape.lineTo(1.1, -1.5);
+      arrowShape.closePath();
+      const arrow = new THREE.Mesh(
+        new THREE.ShapeGeometry(arrowShape),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+      );
+      arrow.rotation.x = -Math.PI / 2;
+      arrow.position.set(-3.8, 0.015, z + 3);
+      scene.add(arrow);
+
+      const signCanvas = document.createElement('canvas');
+      signCanvas.width = 512;
+      signCanvas.height = 192;
+      const signContext = signCanvas.getContext('2d');
+      signContext.fillStyle = color === 0x22c55e ? '#166534' : '#991b1b';
+      signContext.fillRect(0, 0, signCanvas.width, signCanvas.height);
+      signContext.strokeStyle = '#f8fafc';
+      signContext.lineWidth = 12;
+      signContext.strokeRect(6, 6, signCanvas.width - 12, signCanvas.height - 12);
+      signContext.fillStyle = '#ffffff';
+      signContext.font = 'bold 64px sans-serif';
+      signContext.textAlign = 'center';
+      signContext.textBaseline = 'middle';
+      signContext.fillText(label, 256, 96);
+
+      const sign = new THREE.Group();
+      sign.position.set(9.5, 0, z < 0 ? -35 : 35);
+      sign.rotation.y = z < 0 ? Math.PI : 0;
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.12, 2.6, 8),
+        steelMat
+      );
+      post.position.y = 1.3;
+      sign.add(post);
+      const plate = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.2, 1.2),
+        new THREE.MeshBasicMaterial({
+          map: new THREE.CanvasTexture(signCanvas),
+          side: THREE.DoubleSide
+        })
+      );
+      plate.position.set(0, 2.65, 0.08);
+      sign.add(plate);
+      scene.add(sign);
+    }
+    addWarehouseAccessMarking(-41, 'ENTRADA', 0x22c55e);
+    addWarehouseAccessMarking(41, 'SALIDA', 0xef4444);
+
+    const roofTrusses = [];
+    for (let z = -HALL_L / 2 + 2; z <= HALL_L / 2 - 2; z += 7.25) {
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.65, WALL_H, 0.65), steelMat);
+      pL.name = 'columna izquierda de nave';
+      pL.position.set(-HALL_W / 2 + 0.45, WALL_H / 2, z);
+      scene.add(pL);
+      craneStaticObstacles.push(pL);
+
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.65, WALL_H, 0.65), steelMat);
+      pR.name = 'columna derecha de nave';
+      pR.position.set(HALL_W / 2 - 0.45, WALL_H / 2, z);
+      scene.add(pR);
+      craneStaticObstacles.push(pR);
+
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-HALL_W / 2 + 0.3, WALL_H, z),
+        new THREE.Vector3(-HALL_W / 4, WALL_H + 3.4, z),
+        new THREE.Vector3(0, WALL_H + 4.4, z),
+        new THREE.Vector3(HALL_W / 4, WALL_H + 3.4, z),
+        new THREE.Vector3(HALL_W / 2 - 0.3, WALL_H, z)
+      ]);
+      roofTrusses.push(archCurve);
+      const archGeo = new THREE.TubeGeometry(archCurve, 24, 0.16, 6, false);
+      scene.add(new THREE.Mesh(archGeo, steelMat));
+    }
+
+    [-1, 1].forEach(side => {
+      const xBeam = side * (HALL_W / 2 - 0.9);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.65, HALL_L - 1), craneYellowMat);
+      beam.position.set(xBeam, RAIL_Y - 0.4, 0);
+      scene.add(beam);
+
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, HALL_L - 1), railMat);
+      rail.position.set(xBeam, RAIL_Y + 0.01, 0);
+      scene.add(rail);
+    });
+
+    const roofGeo = new THREE.CylinderGeometry(HALL_W / 2 + 0.2, HALL_W / 2 + 0.2, HALL_L, 28, 1, true, 0, Math.PI);
+    roofGeo.rotateZ(Math.PI / 2);
+    roofGeo.rotateY(Math.PI / 2);
+    roofGeo.scale(1, 0.31, 1);
+    const roofMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.y = WALL_H;
+    scene.add(roof);
+
+    const floodlightHousingMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.55,
+      metalness: 0.55
+    });
+    const floodlightLensMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      emissive: 0xffe7b3,
+      emissiveIntensity: 0
+    });
+    const floodlightTieMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.45,
+      metalness: 0.65
+    });
+    const tieRodGeometry = new THREE.CylinderGeometry(0.045, 0.045, 1, 8);
+    const upDirection = new THREE.Vector3(0, 1, 0);
+
+    function addFloodlightTieRod(start, end) {
+      const direction = new THREE.Vector3().subVectors(end, start);
+      const rod = new THREE.Mesh(tieRodGeometry, floodlightTieMat);
+      rod.position.copy(start).add(end).multiplyScalar(0.5);
+      rod.scale.y = direction.length();
+      rod.quaternion.setFromUnitVectors(upDirection, direction.normalize());
+      rod.castShadow = true;
+      scene.add(rod);
+    }
+
+    function findNearestRoofTrussPoint(position) {
+      let nearestPoint = null;
+      let nearestDistance = Infinity;
+      roofTrusses.forEach(truss => {
+        for (let step = 0; step <= 48; step++) {
+          const point = truss.getPointAt(step / 48);
+          const distance = point.distanceToSquared(position);
+          if (distance < nearestDistance) {
+            nearestPoint = point;
+            nearestDistance = distance;
+          }
+        }
+      });
+      return nearestPoint;
+    }
+
+    [-6.5, 6.5].forEach(x => {
+      [-20, 0, 20].forEach(z => {
+        const housing = new THREE.Mesh(
+          new THREE.BoxGeometry(1.25, 0.22, 0.72),
+          floodlightHousingMat
+        );
+        housing.position.set(x, 14.55, z);
+        scene.add(housing);
+
+        [-0.42, 0.42].forEach(offsetX => {
+          const lowerAnchor = new THREE.Vector3(x + offsetX, 14.66, z);
+          const upperAnchor = findNearestRoofTrussPoint(lowerAnchor);
+          if (upperAnchor) addFloodlightTieRod(lowerAnchor, upperAnchor);
+        });
+
+        const lens = new THREE.Mesh(
+          new THREE.BoxGeometry(0.94, 0.04, 0.48),
+          floodlightLensMat
+        );
+        lens.position.set(x, 14.42, z);
+        scene.add(lens);
+
+        const target = new THREE.Object3D();
+        target.position.set(x, 0, z);
+        scene.add(target);
+
+        const light = new THREE.SpotLight(0xffedc2, 0, 30, 0.72, 0.55, 1.4);
+        light.position.set(x, 14.4, z);
+        light.target = target;
+        scene.add(light);
+        warehouseFloodlights.push({ light, lensMaterial: floodlightLensMat });
+      });
+    });
+
+    // ---------------------------------------------------------
+    // PUENTE GRÚA
+    // ---------------------------------------------------------
+    const bridgeGroup = new THREE.Group();
+    const bridgeSpan = HALL_W - 1.8;
+    const BRIDGE_Y = RAIL_Y + 0.82;
+    const bridgeBeacons = [];
+    scene.add(bridgeGroup);
+
+    const capacitySignCanvas = document.createElement('canvas');
+    capacitySignCanvas.width = 1200;
+    capacitySignCanvas.height = 120;
+    const capacitySignContext = capacitySignCanvas.getContext('2d');
+    capacitySignContext.fillStyle = '#172554';
+    capacitySignContext.fillRect(0, 0, capacitySignCanvas.width, capacitySignCanvas.height);
+    capacitySignContext.strokeStyle = '#facc15';
+    capacitySignContext.lineWidth = 10;
+    capacitySignContext.strokeRect(5, 5, capacitySignCanvas.width - 10, capacitySignCanvas.height - 10);
+    capacitySignContext.fillStyle = '#f8fafc';
+    capacitySignContext.textAlign = 'center';
+    capacitySignContext.textBaseline = 'middle';
+    const capacitySignText = 'PUENTE GRÚA CAPACIDAD Max. 40 t.';
+    let capacitySignFontSize = 58;
+    capacitySignContext.font = `bold ${capacitySignFontSize}px Arial`;
+    while (capacitySignContext.measureText(capacitySignText).width > capacitySignCanvas.width - 48) {
+      capacitySignFontSize -= 2;
+      capacitySignContext.font = `bold ${capacitySignFontSize}px Arial`;
+    }
+    capacitySignContext.fillText(capacitySignText, capacitySignCanvas.width / 2, capacitySignCanvas.height / 2);
+    const capacitySignTexture = new THREE.CanvasTexture(capacitySignCanvas);
+    capacitySignTexture.colorSpace = THREE.SRGBColorSpace;
+    const capacitySignPanelMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.55,
+      metalness: 0.5
+    });
+    const capacitySignFaceMat = new THREE.MeshBasicMaterial({
+      map: capacitySignTexture,
+      side: THREE.DoubleSide,
+      toneMapped: false
+    });
+
+    const girderZOffset = 0.72;
+    [-girderZOffset, girderZOffset].forEach(zOff => {
+      const girder = new THREE.Mesh(new THREE.BoxGeometry(bridgeSpan, 0.85, 0.42), craneYellowMat);
+      girder.position.set(0, BRIDGE_Y, zOff);
+      girder.castShadow = true;
+      bridgeGroup.add(girder);
+
+      const outward = Math.sign(zOff);
+      const panelZ = zOff + outward * 0.25;
+      const signPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(8.1, 0.7, 0.08),
+        capacitySignPanelMat
+      );
+      signPanel.position.set(0, BRIDGE_Y, panelZ);
+      bridgeGroup.add(signPanel);
+
+      const signFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(7.9, 0.58),
+        capacitySignFaceMat
+      );
+      signFace.position.set(0, BRIDGE_Y, panelZ + outward * 0.043);
+      if (outward < 0) signFace.rotation.y = Math.PI;
+      bridgeGroup.add(signFace);
+
+      const trolleyRail = new THREE.Mesh(new THREE.BoxGeometry(bridgeSpan - 0.6, 0.14, 0.14), railMat);
+      trolleyRail.position.set(0, BRIDGE_Y + 0.49, zOff);
+      bridgeGroup.add(trolleyRail);
+    });
+
+    [-1, 1].forEach(side => {
+      const beacon = new THREE.Group();
+      beacon.position.set(side * (bridgeSpan / 2 - 1.2), BRIDGE_Y + 0.52, 0);
+
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.28, 0.12, 12),
+        wheelMat
+      );
+      base.position.y = 0.06;
+      beacon.add(base);
+
+      const lensMat = new THREE.MeshStandardMaterial({
+        color: 0xf97316,
+        emissive: 0xea580c,
+        emissiveIntensity: 0
+      });
+      const lens = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        lensMat
+      );
+      lens.position.y = 0.12;
+      beacon.add(lens);
+
+      const rotor = new THREE.Group();
+      const reflector = new THREE.Mesh(
+        new THREE.BoxGeometry(0.07, 0.12, 0.32),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      reflector.position.set(0.13, 0.22, 0);
+      rotor.add(reflector);
+      rotor.visible = false;
+      beacon.add(rotor);
+
+      const light = new THREE.PointLight(0xfb923c, 0, 7, 2);
+      light.position.y = 0.35;
+      beacon.add(light);
+      bridgeGroup.add(beacon);
+      bridgeBeacons.push({ beacon, lensMat, rotor, light });
+    });
+
+    function updateBridgeBeacons(movementSpeed, now) {
+      const operating = !isStopped && movementSpeed > 0.025;
+      const pulse = Math.floor(now / 180) % 2 === 0 ? 1 : 0.25;
+      bridgeBeacons.forEach(({ lensMat, rotor, light }) => {
+        lensMat.emissiveIntensity = operating ? 2.4 * pulse : 0;
+        rotor.visible = operating;
+        if (operating) rotor.rotation.y = now * 0.008;
+        light.intensity = operating ? 1.8 * pulse : 0;
+      });
+    }
+
+    const wheelGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.26, 16);
+    wheelGeo.rotateZ(Math.PI / 2);
+    [-1, 1].forEach(side => {
+      const endX = side * (bridgeSpan / 2);
+      const endTruck = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 2.8), craneYellowMat);
+      endTruck.position.set(endX, RAIL_Y + 0.5, 0);
+      bridgeGroup.add(endTruck);
+
+      [-1.0, 1.0].forEach(wZ => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(endX, RAIL_Y + 0.24, wZ);
+        bridgeGroup.add(w);
+      });
+    });
+
+    const trolleyGroup = new THREE.Group();
+    const TROLLEY_Y = BRIDGE_Y + 0.72;
+    trolleyGroup.position.set(0, TROLLEY_Y, 0);
+    bridgeGroup.add(trolleyGroup);
+
+    const trolleyBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.48, 1.9), steelMat);
+    trolleyBody.castShadow = true;
+    trolleyGroup.add(trolleyBody);
+
+    const drum = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 1.3, 18),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.6 })
+    );
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(0, 0.32, 0);
+    trolleyGroup.add(drum);
+
+    const trolleyWheelMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.45,
+      metalness: 0.65
+    });
+    const trolleyWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.22, 16);
+    trolleyWheelGeo.rotateX(Math.PI / 2);
+
+    const axleGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.36, 10);
+    axleGeo.rotateX(Math.PI / 2);
+
+    [-0.92, 0.92].forEach(wx => {
+      [-girderZOffset, girderZOffset].forEach(wz => {
+        const zOut = wz + Math.sign(wz) * 0.14;
+        const tw = new THREE.Mesh(trolleyWheelGeo, trolleyWheelMat);
+        tw.position.set(wx, -0.24, zOut);
+        tw.castShadow = true;
+        trolleyGroup.add(tw);
+
+        const axle = new THREE.Mesh(axleGeo, wheelMat);
+        axle.position.set(wx, -0.24, wz);
+        trolleyGroup.add(axle);
+      });
+    });
+
+    // CABINA UNIDA AL CARRO (detrás del gancho, en -Z)
+    const cabinGroup = new THREE.Group();
+    cabinGroup.position.set(0, -1.55, -2.25);
+    trolleyGroup.add(cabinGroup);
+
+    const cabArm = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.25, 0.32), craneYellowMat);
+    cabArm.position.set(0, 0.95, 0.85);
+    cabinGroup.add(cabArm);
+
+    const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.16, 1.45), craneYellowMat);
+    cabFloor.position.set(0, -0.6, 0);
+    cabinGroup.add(cabFloor);
+
+    const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 1.5), craneYellowMat);
+    cabRoof.position.set(0, 0.72, 0);
+    cabinGroup.add(cabRoof);
+
+    const cabGlassMat = new THREE.MeshBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+    const cabBack = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.28, 0.12), craneYellowMat);
+    cabBack.position.set(0, 0.06, -0.66);
+    cabinGroup.add(cabBack);
+
+    const cabFrontGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 1.18), cabGlassMat);
+    cabFrontGlass.position.set(0, 0.06, 0.71);
+    cabinGroup.add(cabFrontGlass);
+
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2a885, roughness: 0.75 });
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.7 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.85 });
+    const consoleMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.3 });
+    const knobMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
+
+    const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.52), seatMat);
+    seatBase.position.set(0, -0.25, -0.15);
+    cabinGroup.add(seatBase);
+
+    const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.62, 0.14), seatMat);
+    seatBack.position.set(0, 0.12, -0.36);
+    cabinGroup.add(seatBack);
+
+    const consoleDesk = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.24, 0.42), consoleMat);
+    consoleDesk.position.set(0, -0.18, 0.38);
+    cabinGroup.add(consoleDesk);
+
+    [-0.32, 0.32].forEach(jx => {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.24, 8), craneYellowMat);
+      stick.position.set(jx, 0.04, 0.42);
+      cabinGroup.add(stick);
+
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), knobMat);
+      knob.position.set(jx, 0.16, 0.42);
+      cabinGroup.add(knob);
+    });
+
+    const operatorGroup = new THREE.Group();
+    operatorGroup.position.set(0, -0.18, -0.16);
+    cabinGroup.add(operatorGroup);
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.54, 0.28), vestMat);
+    torso.position.set(0, 0.34, 0);
+    operatorGroup.add(torso);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 14), skinMat);
+    head.position.set(0, 0.76, 0.04);
+    operatorGroup.add(head);
+
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.175, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      craneYellowMat
+    );
+    helmet.position.set(0, 0.78, 0.03);
+    operatorGroup.add(helmet);
+
+    [-0.3, 0.3].forEach(ax => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.48), pantsMat);
+      arm.position.set(ax, 0.34, 0.26);
+      arm.rotation.x = 0.35;
+      operatorGroup.add(arm);
+    });
+
+    const hookLight = new THREE.SpotLight(0xfff3c4, 1.6, 26, Math.PI / 4.2, 0.75, 1.2);
+    hookLight.position.set(0, -0.25, 0);
+    const hookLightTarget = new THREE.Object3D();
+    hookLightTarget.position.set(0, -8, 0);
+    trolleyGroup.add(hookLightTarget);
+    hookLight.target = hookLightTarget;
+    trolleyGroup.add(hookLight);
+
+    [-0.65, 0.65].forEach(lx => {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.28), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      lamp.position.set(lx, -0.26, 0);
+      trolleyGroup.add(lamp);
+    });
+
+    // ---------------------------------------------------------
+    // GANCHO, 2 POLEAS Y PULPO DE 4 ESLINGAS
+    // ---------------------------------------------------------
+    const hookGroup = new THREE.Group();
+    trolleyGroup.add(hookGroup);
+
+    const blockBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.56), craneYellowMat);
+    blockBody.castShadow = true;
+    hookGroup.add(blockBody);
+
+    const sheaveGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.14, 18);
+    sheaveGeo.rotateX(Math.PI / 2);
+    [-0.24, 0.24].forEach(sx => {
+      const sheave = new THREE.Mesh(sheaveGeo, wheelMat);
+      sheave.position.set(sx, 0.08, 0);
+      hookGroup.add(sheave);
+    });
+
+    const hookShank = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.45, 12), wheelMat);
+    hookShank.position.set(0, -0.52, 0);
+    hookGroup.add(hookShank);
+
+    const hookArc = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 10, 20, Math.PI * 1.35), wheelMat);
+    hookArc.position.set(0, -0.82, 0);
+    hookArc.rotation.z = Math.PI * 0.72;
+    hookGroup.add(hookArc);
+
+    const cableMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.8 });
+    const cableOffsets = [
+      [-0.28, -0.14], [-0.28, 0.14],
+      [0.28, -0.14], [0.28, 0.14]
+    ];
+    const cables = cableOffsets.map(([cx, cz]) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 8), cableMat);
+      m.position.x = cx;
+      m.position.z = cz;
+      trolleyGroup.add(m);
+      return m;
+    });
+
+    const slingMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.7 });
+    const slingAnchors = [
+      new THREE.Vector3(-0.9, -1.55, -0.65),
+      new THREE.Vector3(0.9, -1.55, -0.65),
+      new THREE.Vector3(-0.9, -1.55, 0.65),
+      new THREE.Vector3(0.9, -1.55, 0.65)
+    ];
+    const slingHookCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.17, 0),
+      new THREE.Vector3(0, 0.01, 0),
+      new THREE.Vector3(0.025, -0.1, 0),
+      new THREE.Vector3(0.12, -0.15, 0),
+      new THREE.Vector3(0.2, -0.1, 0),
+      new THREE.Vector3(0.18, -0.015, 0)
+    ]);
+    const slingHookGeometry = new THREE.TubeGeometry(slingHookCurve, 16, 0.027, 7, false);
+    const slingHookMaterial = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.8 });
+    const slings = slingAnchors.map(end => {
+      const s = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 6), slingMat);
+      const hook = new THREE.Mesh(slingHookGeometry, slingHookMaterial);
+      hookGroup.add(s);
+      hookGroup.add(hook);
+      return { mesh: s, hookMesh: hook, end };
+    });
+
+    function updateSlingGeometry(attached) {
+      const origin = new THREE.Vector3(0, -1.0, 0);
+      slings.forEach((s, i) => {
+        const target = attached
+          ? s.end
+          : new THREE.Vector3((i % 2 === 0 ? -0.16 : 0.16), -1.7, (i < 2 ? -0.14 : 0.14));
+        s.hookMesh.position.copy(target);
+        s.hookMesh.rotation.y = Math.atan2(target.x, target.z);
+        const dir = new THREE.Vector3().subVectors(target, origin);
+        const len = dir.length();
+        s.mesh.scale.set(1, len, 1);
+        s.mesh.position.copy(origin).addScaledVector(dir, 0.5);
+        s.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      });
+    }
+
+    // ---------------------------------------------------------
+    // CARGAS: VIGAS Y PAQUETES DE TUBOS
+    // ---------------------------------------------------------
+    const tubeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.75 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.6 });
+    const cargoList = [];
+    let stockSequence = 0;
+
+    function createTubeBundle(type, length = 5.4) {
+      const g = new THREE.Group();
+      if (type === 'small8') {
+        const r = 0.095;
+        for (let row = 0; row < 2; row++) {
+          for (let col = 0; col < 4; col++) {
+            const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, length, 10), tubeMat);
+            t.rotation.x = Math.PI / 2;
+            t.position.set((col - 1.5) * r * 2.08, r + row * r * 1.9, 0);
+            t.castShadow = true;
+            g.add(t);
+          }
+        }
+        [-1.8, 0, 1.8].forEach(z => {
+          const strap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.4, 0.12), strapMat);
+          strap.position.set(0, 0.19, z);
+          g.add(strap);
+        });
+      } else if (type === 'med4') {
+        const r = 0.14;
+        [[-r, r], [r, r], [-r, r * 3], [r, r * 3]].forEach(([x, y]) => {
+          const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, length, 12), tubeMat);
+          t.rotation.x = Math.PI / 2;
+          t.position.set(x, y, 0);
+          t.castShadow = true;
+          g.add(t);
+        });
+        [-1.7, 1.7].forEach(z => {
+          const strap = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.6, 0.14), strapMat);
+          strap.position.set(0, 0.28, z);
+          g.add(strap);
+        });
+      } else if (type === 'large2') {
+        const r = 0.2;
+        [-r * 1.05, r * 1.05].forEach(x => {
+          const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, length, 14), tubeMat);
+          t.rotation.x = Math.PI / 2;
+          t.position.set(x, r, 0);
+          t.castShadow = true;
+          g.add(t);
+        });
+        [-1.6, 1.6].forEach(z => {
+          const strap = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.44, 0.16), strapMat);
+          strap.position.set(0, 0.2, z);
+          g.add(strap);
+        });
+      } else {
+        const r = 0.34;
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, length, 18), tubeMat);
+        t.rotation.x = Math.PI / 2;
+        t.position.set(0, r, 0);
+        t.castShadow = true;
+        g.add(t);
+      }
+      g.userData.type = type;
+      const cargoNames = {
+        small8: 'paquete pequeño',
+        med4: 'paquete mediano',
+        large2: 'paquete grande',
+        xl1: 'paquete muy grande'
+      };
+      g.name = cargoNames[type] || 'paquete';
+      return g;
+    }
+
+    const initialStock = [
+      { type: 'small8', x: 5.5, z: -12 },
+      { type: 'med4', x: 5.5, z: -4 },
+      { type: 'large2', x: 5.5, z: 4 },
+      { type: 'xl1', x: 5.5, z: 12 },
+      { type: 'small8', x: 8.5, z: -8 }
+    ];
+    initialStock.forEach(item => {
+      const b = createTubeBundle(item.type);
+      scene.add(b);
+      placeCargoOnSurface(b, item.x, 0, item.z);
+      b.userData.stockSequence = stockSequence++;
+      cargoList.push(b);
+    });
+
+    const trainingExercises = [
+      {
+        id: 'basic',
+        name: 'Traslado básico',
+        cargoType: 'small8',
+        description: 'Lleva un paquete pequeño a la zona verde, con margen amplio.',
+        target: { x: -7, z: 16, radius: 2.5, color: 0x22c55e }
+      },
+      {
+        id: 'precision',
+        name: 'Colocación precisa',
+        cargoType: 'med4',
+        description: 'Coloca un paquete mediano en el objetivo azul, más estrecho.',
+        target: { x: -7, z: -18, radius: 1.9, color: 0x38bdf8 }
+      },
+      {
+        id: 'advanced',
+        name: 'Ruta larga',
+        cargoType: 'xl1',
+        description: 'Traslada el paquete muy grande a través de la nave hasta el objetivo naranja.',
+        target: { x: 8, z: -18, radius: 1.5, color: 0xf97316 }
+      }
+    ];
+    const firstTrainingTarget = trainingExercises[0].target;
+    const trainingPickupMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1.15, 32),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+    );
+    trainingPickupMarker.rotation.x = -Math.PI / 2;
+    trainingPickupMarker.position.y = 0.035;
+    trainingPickupMarker.visible = false;
+    scene.add(trainingPickupMarker);
+
+    const trainingDestinationFill = new THREE.Mesh(
+      new THREE.CircleGeometry(1, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    );
+    trainingDestinationFill.rotation.x = -Math.PI / 2;
+    trainingDestinationFill.position.set(firstTrainingTarget.x, 0.02, firstTrainingTarget.z);
+    trainingDestinationFill.scale.setScalar(firstTrainingTarget.radius);
+    trainingDestinationFill.visible = false;
+    scene.add(trainingDestinationFill);
+
+    const trainingDestinationRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.9, 1, 32),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide })
+    );
+    trainingDestinationRing.rotation.x = -Math.PI / 2;
+    trainingDestinationRing.position.set(firstTrainingTarget.x, 0.035, firstTrainingTarget.z);
+    trainingDestinationRing.scale.setScalar(firstTrainingTarget.radius);
+    trainingDestinationRing.visible = false;
+    scene.add(trainingDestinationRing);
+
+    // ---------------------------------------------------------
+    // CAMIÓN ARTICULADO
+    // ---------------------------------------------------------
+    const truckGroup = new THREE.Group();
+    truckGroup.visible = false;
+    scene.add(truckGroup);
+
+    const truckCabMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.3 });
+    const trailerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.4 });
+    const truckPaint = {
+      1: { cab: 0x2563eb, trailer: 0x1e3a8a },
+      2: { cab: 0xdc2626, trailer: 0x7f1d1d },
+      3: { cab: 0x16a34a, trailer: 0x14532d }
+    };
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+    const axleMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.75 });
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.65 });
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.85 });
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.35, 5.2), tireMat);
+    chassis.name = 'chasis del camión';
+    chassis.position.set(0, 0.85, 5.2);
+    truckGroup.add(chassis);
+
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.35, 2.5), truckCabMat);
+    cab.name = 'cabina del camión';
+    cab.position.set(0, 2.1, 6.2);
+    cab.castShadow = true;
+    truckGroup.add(cab);
+
+    const windshield = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.95), glassMat);
+    windshield.position.set(0, 2.45, 7.46);
+    truckGroup.add(windshield);
+
+    [-1.18, 1.18].forEach(xSide => {
+      const sideWin = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.85), glassMat);
+      sideWin.position.set(xSide, 2.45, 6.4);
+      sideWin.rotation.y = xSide > 0 ? Math.PI / 2 : -Math.PI / 2;
+      truckGroup.add(sideWin);
+
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.16), tireMat);
+      mirror.position.set(xSide * 1.15, 2.4, 7.0);
+      truckGroup.add(mirror);
+
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.15, 14), tankMat);
+      tank.rotation.x = Math.PI / 2;
+      tank.position.set(xSide * 0.88, 0.85, 4.1);
+      truckGroup.add(tank);
+
+      const light = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.08), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      light.position.set(xSide * 0.72, 1.35, 7.47);
+      truckGroup.add(light);
+    });
+
+    const trailerBed = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.35, 9.5), trailerMat);
+    trailerBed.name = 'plataforma del camión';
+    trailerBed.position.set(0, 1.35, -1.6);
+    trailerBed.receiveShadow = true;
+    truckGroup.add(trailerBed);
+
+    const trailerAxleGeo = new THREE.CylinderGeometry(0.13, 0.13, 1.9, 12);
+    trailerAxleGeo.rotateZ(Math.PI / 2);
+    [-2.5, -3.8, -5.1].forEach(zPos => {
+      const axle = new THREE.Mesh(trailerAxleGeo, axleMat);
+      axle.position.set(0, 0.5, zPos);
+      axle.castShadow = true;
+      truckGroup.add(axle);
+    });
+
+    const trWheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.35, 16);
+    trWheelGeo.rotateZ(Math.PI / 2);
+    [6.3, 3.6, -2.5, -3.8, -5.1].forEach(zPos => {
+      [-1.12, 1.12].forEach(xPos => {
+        const tw = new THREE.Mesh(trWheelGeo, tireMat);
+        tw.position.set(xPos, 0.5, zPos);
+        truckGroup.add(tw);
+      });
+    });
+
+    const rearBumper = new THREE.Mesh(
+      new THREE.BoxGeometry(2.7, 0.16, 0.16),
+      tireMat
+    );
+    rearBumper.position.set(0, 1.02, -6.42);
+    truckGroup.add(rearBumper);
+    const truckCollisionMeshes = [chassis, cab, trailerBed, rearBumper];
+
+    const rearLightHousingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.6 });
+    const rearLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    [-0.92, 0.92].forEach(xSide => {
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.1), rearLightHousingMat);
+      housing.position.set(xSide, 1.38, -6.4);
+      truckGroup.add(housing);
+
+      const light = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.04), rearLightMat);
+      light.position.set(xSide, 1.38, -6.47);
+      truckGroup.add(light);
+    });
+
+    // ---------------------------------------------------------
+    // ESTADO Y CONTROLES
+    // ---------------------------------------------------------
+    let bridgeZ = 0;
+    let trolleyX = 0;
+    let cableLen = 3.2;
+    const TROLLEY_X_LIMIT = 10.5;
+    const BRIDGE_Z_LIMIT = 24;
+    const CABLE_LENGTH_MIN = 1.4;
+    const CABLE_LENGTH_MAX = 9.2;
+    const SAFE_LOAD_CLEARANCE = 1.2;
+    const CRANE_CAPACITY_TONNES = 40;
+    const CARGO_WEIGHTS_TONNES = { small8: 6, med4: 3, large2: 7, xl1: 12 };
+    const SAFETY_PROXIMITY_MARGIN = 0.8;
+    let attachedCargo = null;
+    let isStopped = false;
+    let simulationPaused = false;
+    let activeCam = 'orbital';
+    let trainingActive = false;
+    let trainingStage = 'idle';
+    let trainingTargetCargo = null;
+    let trainingScore = 100;
+    let pendX = 0, pendVelX = 0;
+    let pendZ = 0, pendVelZ = 0;
+    let prevTrolleyX = trolleyX;
+    let prevBridgeZ = bridgeZ;
+    let lowLoadBlockedLastFrame = false;
+    let travelLimitHitLastFrame = false;
+
+    const joy1 = { x: 0, y: 0 };
+    const joy2 = { y: 0 };
+    const joystickResetters = [];
+
+    function updateCraneVisuals() {
+      bridgeGroup.position.z = bridgeZ;
+      trolleyGroup.position.x = trolleyX;
+
+      const tipX = Math.sin(pendX) * cableLen;
+      const tipZ = Math.sin(pendZ) * cableLen;
+      const tipY = -Math.cos(pendX) * cableLen;
+
+      hookGroup.position.set(tipX, tipY, tipZ);
+      hookGroup.rotation.set(pendZ, 0, -pendX);
+
+      const up = new THREE.Vector3(0, 1, 0);
+      cables.forEach((mesh, idx) => {
+        const [cx, cz] = cableOffsets[idx];
+        const start = new THREE.Vector3(cx, 0, cz);
+        const end = new THREE.Vector3(cx + tipX, tipY + 0.25, cz + tipZ);
+        const dir = new THREE.Vector3().subVectors(end, start);
+        const len = dir.length();
+        mesh.scale.set(1, len, 1);
+        mesh.position.copy(start).addScaledVector(dir, 0.5);
+        mesh.quaternion.setFromUnitVectors(up, dir.normalize());
+      });
+
+      updateSlingGeometry(Boolean(attachedCargo));
+
+      if (attachedCargo) {
+        hookGroup.updateMatrixWorld(true);
+        const cargoWorldPos = new THREE.Vector3(0, -1.75, 0).applyMatrix4(hookGroup.matrixWorld);
+        attachedCargo.position.copy(cargoWorldPos);
+        attachedCargo.rotation.set(pendZ * 0.7, 0, -pendX * 0.7);
+      }
+    }
+    updateCraneVisuals();
+
+    function setupJoystick(baseId, knobId, onMove) {
+      const base = document.getElementById(baseId);
+      const knob = document.getElementById(knobId);
+      let dragging = false;
+      const maxR = 28;
+
+      const handle = (clientX, clientY) => {
+        const rect = base.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        onMove(dx / maxR, dy / maxR);
+      };
+
+      base.addEventListener('pointerdown', e => {
+        if (simulationPaused) return;
+        dragging = true;
+        base.setPointerCapture(e.pointerId);
+        handle(e.clientX, e.clientY);
+      });
+      base.addEventListener('pointermove', e => {
+        if (dragging && !simulationPaused) handle(e.clientX, e.clientY);
+      });
+      const reset = () => {
+        dragging = false;
+        knob.style.transform = 'translate(0px, 0px)';
+        onMove(0, 0);
+      };
+      joystickResetters.push(reset);
+      base.addEventListener('pointerup', reset);
+      base.addEventListener('pointercancel', reset);
+    }
+
+    setupJoystick('joy1', 'joy1-knob', (x, y) => { joy1.x = x; joy1.y = y; });
+    setupJoystick('joy2', 'joy2-knob', (_x, y) => { joy2.y = y; });
+
+    const statusText = document.getElementById('status-text');
+    function setStatus(txt) { statusText.textContent = txt; }
+    const collisionWarning = document.getElementById('collision-warning');
+    const soundButton = document.getElementById('btn-sound');
+    let collisionWarningTimeout = null;
+    let soundEnabled = false;
+    let audioContext = null;
+    const motorChannels = {};
+    let lastCollisionSoundAt = 0;
+
+    function createMotorChannel(type, filterType, baseFrequency, pitchScale, filterFrequency, filterScale, maxGain, reversePitch) {
+      const oscillator = audioContext.createOscillator();
+      const filter = audioContext.createBiquadFilter();
+      const gain = audioContext.createGain();
+      oscillator.type = type;
+      oscillator.frequency.value = baseFrequency;
+      filter.type = filterType;
+      filter.frequency.value = filterFrequency;
+      gain.gain.value = 0;
+      oscillator.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start();
+      return {
+        oscillator,
+        filter,
+        gain,
+        baseFrequency,
+        pitchScale,
+        filterFrequency,
+        filterScale,
+        maxGain,
+        reversePitch
+      };
+    }
+
+    function createMotorSound() {
+      if (!audioContext || motorChannels.bridge) return;
+      motorChannels.bridge = createMotorChannel('sawtooth', 'lowpass', 48, 4, 260, 28, 0.055, 8);
+      motorChannels.trolley = createMotorChannel('square', 'bandpass', 115, 12, 720, 45, 0.025, 18);
+      motorChannels.hoist = createMotorChannel('triangle', 'lowpass', 185, 16, 1100, 55, 0.04, -24);
+    }
+
+    function stopMotorSound() {
+      Object.values(motorChannels).forEach(({ oscillator, filter, gain }) => {
+        oscillator.stop();
+        oscillator.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      });
+      Object.keys(motorChannels).forEach(key => delete motorChannels[key]);
+    }
+
+    soundButton.addEventListener('click', () => {
+      if (soundEnabled) {
+        soundEnabled = false;
+        stopMotorSound();
+        soundButton.textContent = 'Sonido: OFF';
+        return;
+      }
+
+      try {
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextConstructor) throw new Error('Este navegador no admite Web Audio.');
+        if (!audioContext) audioContext = new AudioContextConstructor();
+        soundEnabled = true;
+        createMotorSound();
+        if (audioContext.state === 'suspended') {
+          audioContext.resume().catch(error => {
+            soundEnabled = false;
+            soundButton.textContent = 'Sonido: OFF';
+            stopMotorSound();
+            setStatus(`No se pudo activar el sonido: ${error.message}`);
+          });
+        }
+        soundButton.textContent = 'Sonido: ON';
+      } catch (error) {
+        soundEnabled = false;
+        soundButton.textContent = 'Sonido: OFF';
+        setStatus(`No se pudo activar el sonido: ${error.message}`);
+      }
+    });
+
+    function playCollisionSound() {
+      if (!soundEnabled || !audioContext) return;
+      const now = audioContext.currentTime;
+      if (now - lastCollisionSoundAt < 0.8) return;
+      lastCollisionSoundAt = now;
+      const oscillator = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(660, now);
+      oscillator.frequency.setValueAtTime(440, now + 0.12);
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      oscillator.connect(gain);
+      gain.connect(audioContext.destination);
+      oscillator.start(now);
+      oscillator.stop(now + 0.3);
+    }
+
+    function scheduleCollisionWarningDismissal() {
+      if (collisionWarningTimeout !== null) clearTimeout(collisionWarningTimeout);
+      collisionWarningTimeout = setTimeout(() => {
+        collisionWarning.style.display = 'none';
+        collisionWarningTimeout = null;
+      }, 4500);
+    }
+
+    function showCollisionWarning(obstacle) {
+      const obstacleName = obstacle.name || 'un obstáculo';
+      collisionWarning.textContent = `Colisión con ${obstacleName}. Movimiento detenido; aléjate para continuar.`;
+      collisionWarning.style.display = 'block';
+      scheduleCollisionWarningDismissal();
+      setStatus(`Colisión con ${obstacleName}: movimiento detenido`);
+      playCollisionSound();
+    }
+
+    const safetyStatus = document.getElementById('safety-status');
+    const safetySwingIndicator = document.getElementById('safety-swing');
+    const safetyCapacityIndicator = document.getElementById('safety-capacity');
+    const safetyProximityIndicator = document.getElementById('safety-proximity');
+    const trainingPanel = document.getElementById('training-panel');
+    const trainingMessage = document.getElementById('training-message');
+    const trainingDescription = document.getElementById('training-description');
+    const trainingScoreText = document.getElementById('training-score');
+    const trainingScoreLine = document.getElementById('training-score-line');
+    const trainingRecordText = document.getElementById('training-record');
+    const trainingRecordStatus = document.getElementById('training-record-status');
+    const trainingLevel = document.getElementById('training-level');
+    const trainingStartButton = document.getElementById('btn-training-start');
+    const trainingNextButton = document.getElementById('btn-training-next');
+    const trainingButton = document.getElementById('btn-training');
+    const trainingRecordsKey = 'simulador-grua-records-v1';
+    const trainingRecords = {};
+    let trainingRecordStorageAvailable = true;
+    let trainingRecordStorageMessage = 'Récords guardados en este navegador.';
+
+    try {
+      const savedRecords = localStorage.getItem(trainingRecordsKey);
+      if (savedRecords !== null) {
+        const parsedRecords = JSON.parse(savedRecords);
+        if (!parsedRecords || typeof parsedRecords !== 'object' || Array.isArray(parsedRecords)) {
+          throw new Error('El formato de los récords guardados no es válido.');
+        }
+        trainingExercises.forEach(exercise => {
+          const score = parsedRecords[exercise.id];
+          if (score === undefined) return;
+          if (!Number.isInteger(score) || score < 0 || score > 100) {
+            throw new Error(`El récord guardado para "${exercise.name}" no es válido.`);
+          }
+          trainingRecords[exercise.id] = score;
+        });
+      }
+    } catch (error) {
+      trainingRecordStorageAvailable = false;
+      trainingRecordStorageMessage = 'No se pudieron leer los récords; este navegador no los conservará.';
+      console.error('No se pudieron cargar los récords de las prácticas.', error);
+    }
+
+    let currentTrainingExercise = null;
+
+    function setSafetyIndicator(indicator, level, text, title) {
+      if (indicator.dataset.level !== level) indicator.dataset.level = level;
+      if (indicator.textContent !== text) indicator.textContent = text;
+      if (indicator.title !== title) indicator.title = title;
+    }
+
+    function updateSafetyIndicators(nearObstacle, collision) {
+      const oscillation = Math.hypot(pendX, pendZ);
+      if (!attachedCargo) {
+        setSafetyIndicator(safetySwingIndicator, 'inactive', 'OSCILACIÓN —', 'Sin carga suspendida');
+        setSafetyIndicator(safetyCapacityIndicator, 'inactive', 'CARGA —/40 t', 'No hay carga suspendida');
+      } else {
+        const swingLevel = oscillation >= 0.28 ? 'danger' : oscillation >= 0.14 ? 'warning' : 'safe';
+        const swingText = swingLevel === 'danger'
+          ? 'OSCILACIÓN ALTA'
+          : swingLevel === 'warning' ? 'OSCILACIÓN' : 'OSCILACIÓN OK';
+        setSafetyIndicator(
+          safetySwingIndicator,
+          swingLevel,
+          swingText,
+          `Oscilación de la carga: ${(oscillation * 180 / Math.PI).toFixed(1)}°`
+        );
+
+        const weight = CARGO_WEIGHTS_TONNES[attachedCargo.userData.type];
+        if (!Number.isFinite(weight)) {
+          setSafetyIndicator(
+            safetyCapacityIndicator,
+            'warning',
+            'CARGA ?/40 t',
+            'Peso sin configurar para esta carga'
+          );
+        } else {
+          const capacityLevel = weight >= CRANE_CAPACITY_TONNES
+            ? 'danger'
+            : weight >= CRANE_CAPACITY_TONNES * 0.8 ? 'warning' : 'safe';
+          setSafetyIndicator(
+            safetyCapacityIndicator,
+            capacityLevel,
+            `CARGA ${weight}/${CRANE_CAPACITY_TONNES} t`,
+            `Carga suspendida: ${weight} t de ${CRANE_CAPACITY_TONNES} t`
+          );
+        }
+      }
+
+      if (collision) {
+        const name = collision.name || 'obstáculo';
+        setSafetyIndicator(safetyProximityIndicator, 'danger', 'RIESGO COLISIÓN', `Colisión con ${name}`);
+      } else if (nearObstacle) {
+        const name = nearObstacle.name || 'obstáculo';
+        setSafetyIndicator(safetyProximityIndicator, 'warning', 'OBSTÁCULO CERCA', `Cerca de ${name}`);
+      } else {
+        setSafetyIndicator(safetyProximityIndicator, 'safe', 'OBSTÁCULO LIBRE', 'Sin obstáculos próximos');
+      }
+    }
+
+    function updateSafetyStatus(loadMinY, limitHit, nearObstacle, collision) {
+      updateSafetyIndicators(nearObstacle, collision);
+      let level = 'safe';
+      let message = 'SEGURIDAD: límites activos';
+      const attachedWeight = attachedCargo
+        ? CARGO_WEIGHTS_TONNES[attachedCargo.userData.type]
+        : 0;
+
+      if (isStopped) {
+        level = 'danger';
+        message = 'PARO DE EMERGENCIA ACTIVO';
+      } else if (Number.isFinite(attachedWeight) && attachedWeight >= CRANE_CAPACITY_TONNES) {
+        level = 'danger';
+        message = 'PELIGRO: capacidad máxima de la grúa alcanzada';
+      } else if (Number.isFinite(loadMinY) && loadMinY < 0.6) {
+        level = 'danger';
+        message = 'PELIGRO: carga demasiado cerca del suelo';
+      } else if (Number.isFinite(loadMinY) && loadMinY < SAFE_LOAD_CLEARANCE) {
+        level = 'warning';
+        message = 'ATENCIÓN: carga baja; traslación bloqueada';
+      } else if (
+        limitHit ||
+        Math.abs(trolleyX) >= TROLLEY_X_LIMIT - 0.35 ||
+        Math.abs(bridgeZ) >= BRIDGE_Z_LIMIT - 0.5 ||
+        cableLen >= CABLE_LENGTH_MAX - 0.2 ||
+        cableLen <= CABLE_LENGTH_MIN + 0.1
+      ) {
+        level = 'warning';
+        message = 'ATENCIÓN: próximo a un fin de carrera';
+      } else if (nearObstacle) {
+        level = 'warning';
+        message = `ATENCIÓN: cerca de ${nearObstacle.name || 'un obstáculo'}`;
+      }
+
+      if (safetyStatus.textContent !== message) safetyStatus.textContent = message;
+      if (safetyStatus.dataset.level !== level) safetyStatus.dataset.level = level;
+    }
+
+    function updateTrainingScore() {
+      trainingScoreText.textContent = String(trainingScore);
+    }
+
+    function setTrainingMessage(message) {
+      trainingMessage.textContent = message;
+    }
+
+    function updateTrainingSelection() {
+      const exercise = trainingExercises.find(item => item.id === trainingLevel.value);
+      if (!exercise) {
+        trainingDescription.textContent = 'Selecciona una práctica válida.';
+        trainingRecordText.textContent = '—';
+        trainingStartButton.disabled = true;
+        return;
+      }
+
+      trainingStartButton.disabled = false;
+      trainingDescription.textContent = exercise.description;
+      trainingRecordText.textContent = trainingRecords[exercise.id] === undefined
+        ? 'Sin récord'
+        : `${trainingRecords[exercise.id]}/100`;
+      trainingRecordStatus.textContent = trainingRecordStorageMessage;
+    }
+
+    function applyTrainingPenalty(points) {
+      if (!trainingActive || trainingStage === 'complete') return;
+      trainingScore = Math.max(0, trainingScore - points);
+      updateTrainingScore();
+    }
+
+    function updateTrainingMarkers() {
+      if (!trainingActive || !trainingTargetCargo) return;
+      trainingPickupMarker.visible = trainingStage === 'pickup';
+      if (trainingStage === 'pickup') {
+        trainingPickupMarker.position.x = trainingTargetCargo.position.x;
+        trainingPickupMarker.position.z = trainingTargetCargo.position.z;
+      }
+    }
+
+    function resetTrainingState() {
+      trainingActive = false;
+      trainingStage = 'idle';
+      trainingTargetCargo = null;
+      currentTrainingExercise = null;
+      trainingLevel.disabled = false;
+      trainingStartButton.style.display = 'inline-block';
+      trainingStartButton.disabled = false;
+      trainingNextButton.style.display = 'none';
+      trainingScoreLine.style.display = 'none';
+      trainingButton.classList.remove('auto-on');
+      trainingPickupMarker.visible = false;
+      trainingDestinationFill.visible = false;
+      trainingDestinationRing.visible = false;
+    }
+
+    function stopTraining() {
+      resetTrainingState();
+      trainingPanel.style.display = 'none';
+      trainingButton.textContent = 'Prácticas';
+    }
+
+    function saveTrainingRecords() {
+      if (!trainingRecordStorageAvailable) return false;
+      try {
+        localStorage.setItem(trainingRecordsKey, JSON.stringify(trainingRecords));
+        return true;
+      } catch (error) {
+        trainingRecordStorageAvailable = false;
+        trainingRecordStorageMessage = 'No se pudieron guardar los récords en este navegador.';
+        console.error('No se pudieron guardar los récords de las prácticas.', error);
+        updateTrainingSelection();
+        return false;
+      }
+    }
+
+    function completeTraining() {
+      trainingStage = 'complete';
+      trainingPickupMarker.visible = false;
+      trainingLevel.disabled = true;
+      trainingStartButton.style.display = 'none';
+      trainingScoreLine.style.display = 'block';
+
+      const previousRecord = trainingRecords[currentTrainingExercise.id];
+      let resultMessage;
+      if (previousRecord === undefined || trainingScore > previousRecord) {
+        trainingRecords[currentTrainingExercise.id] = trainingScore;
+        resultMessage = saveTrainingRecords()
+          ? '¡Nuevo récord!'
+          : 'Nueva marca de esta sesión; no se pudo guardar.';
+      } else {
+        resultMessage = `Récord a superar: ${previousRecord}/100.`;
+      }
+
+      updateTrainingSelection();
+      const exerciseIndex = trainingExercises.indexOf(currentTrainingExercise);
+      const nextExercise = trainingExercises[(exerciseIndex + 1) % trainingExercises.length];
+      trainingNextButton.textContent = exerciseIndex === trainingExercises.length - 1
+        ? 'Reiniciar recorrido'
+        : `Siguiente: ${nextExercise.name}`;
+      trainingNextButton.style.display = 'inline-block';
+      setTrainingMessage(`¡Nivel ${exerciseIndex + 1} completado! ${trainingScore}/100. ${resultMessage}`);
+      setStatus(`Práctica completada: ${trainingScore}/100`);
+    }
+
+    function startTraining() {
+      if (isStopped || autoActive) {
+        setStatus('Desactiva PARO y AUTO para iniciar la práctica');
+        return;
+      }
+      if (attachedCargo) {
+        setStatus('Suelta la carga antes de iniciar la práctica');
+        return;
+      }
+
+      const exercise = trainingExercises.find(item => item.id === trainingLevel.value);
+      if (!exercise) {
+        setStatus('Selecciona una práctica válida');
+        return;
+      }
+      const target = cargoList.find(item =>
+        item.userData.type === exercise.cargoType && !item.userData.onTruck
+      );
+      if (!target) {
+        setStatus(`No hay cargas disponibles para "${exercise.name}"`);
+        return;
+      }
+
+      trainingActive = true;
+      trainingStage = 'pickup';
+      trainingTargetCargo = target;
+      currentTrainingExercise = exercise;
+      trainingScore = 100;
+      updateTrainingScore();
+      trainingScoreLine.style.display = 'block';
+      trainingLevel.disabled = true;
+      trainingStartButton.style.display = 'none';
+      trainingNextButton.style.display = 'none';
+      trainingDestinationFill.position.set(exercise.target.x, 0.02, exercise.target.z);
+      trainingDestinationFill.scale.setScalar(exercise.target.radius);
+      trainingDestinationFill.material.color.setHex(exercise.target.color);
+      trainingDestinationRing.position.set(exercise.target.x, 0.035, exercise.target.z);
+      trainingDestinationRing.scale.setScalar(exercise.target.radius);
+      trainingDestinationRing.material.color.setHex(exercise.target.color);
+      trainingPanel.style.display = 'block';
+      trainingButton.classList.add('auto-on');
+      trainingButton.textContent = 'Terminar práctica';
+      trainingPickupMarker.visible = true;
+      trainingDestinationFill.visible = true;
+      trainingDestinationRing.visible = true;
+      updateTrainingMarkers();
+      updateTrainingSelection();
+      setTrainingMessage(`Nivel ${trainingExercises.indexOf(exercise) + 1}/3: recoge la carga amarilla y deposítala en la zona marcada.`);
+      setStatus(`Práctica iniciada: ${exercise.name}`);
+    }
+
+    function startNextTraining() {
+      if (!trainingActive || trainingStage !== 'complete') return;
+      if (isStopped || autoActive) {
+        setStatus('Desactiva PARO y AUTO antes de continuar');
+        return;
+      }
+
+      const exerciseIndex = trainingExercises.indexOf(currentTrainingExercise);
+      const nextExercise = trainingExercises[(exerciseIndex + 1) % trainingExercises.length];
+      resetTrainingState();
+      trainingPanel.style.display = 'block';
+      trainingButton.textContent = 'Cerrar prácticas';
+      trainingLevel.value = nextExercise.id;
+      updateTrainingSelection();
+      startTraining();
+    }
+
+    trainingLevel.addEventListener('change', updateTrainingSelection);
+    trainingStartButton.addEventListener('click', startTraining);
+    trainingNextButton.addEventListener('click', startNextTraining);
+
+    trainingButton.addEventListener('click', () => {
+      if (trainingActive) {
+        stopTraining();
+        setStatus('Práctica finalizada');
+      } else if (trainingPanel.style.display !== 'none') {
+        trainingPanel.style.display = 'none';
+        trainingButton.textContent = 'Prácticas';
+      } else {
+        trainingPanel.style.display = 'block';
+        trainingButton.textContent = 'Cerrar prácticas';
+        trainingMessage.textContent = '';
+        updateTrainingSelection();
+      }
+    });
+
+    function tryToggleAttach() {
+      if (isStopped) {
+        setStatus('Paro activo: desactívalo para enganchar');
+        return;
+      }
+      if (attachedCargo) {
+        if (trainingActive && trainingStage === 'transport') {
+          const destination = currentTrainingExercise.target;
+          const cargoBounds = new THREE.Box3().setFromObject(attachedCargo);
+          const cargoCenter = cargoBounds.getCenter(new THREE.Vector3());
+          const targetDistance = Math.hypot(
+            cargoCenter.x - destination.x,
+            cargoCenter.z - destination.z
+          );
+          if (targetDistance > destination.radius) {
+            setTrainingMessage('La carga está fuera de la zona verde. Muévela hasta el objetivo antes de soltarla.');
+            setStatus('Práctica: coloca la carga dentro del objetivo');
+            return;
+          }
+          if (cargoBounds.min.y > 1.0) {
+            setTrainingMessage('Zona correcta. Baja la carga hasta cerca del suelo antes de soltarla.');
+            setStatus('Práctica: baja la carga antes de soltarla');
+            return;
+          }
+        }
+
+        const releasedCargo = attachedCargo;
+        placeCargoOnSurface(
+          releasedCargo,
+          releasedCargo.position.x,
+          0,
+          releasedCargo.position.z
+        );
+        if (!cargoList.includes(releasedCargo)) cargoList.push(releasedCargo);
+        attachedCargo = null;
+        if (trainingActive && trainingStage === 'transport') {
+          completeTraining();
+          return;
+        }
+        setStatus('Carga liberada en manual');
+        return;
+      }
+
+      const hookTip = new THREE.Vector3(trolleyX, TROLLEY_Y - cableLen - 1.4, bridgeZ);
+      let best = null;
+      let bestDist = 5.5;
+
+      const candidates = trainingActive && trainingStage === 'pickup'
+        ? [trainingTargetCargo]
+        : cargoList;
+      for (const c of candidates) {
+        if (!c) continue;
+        const box = new THREE.Box3().setFromObject(c);
+        const center = box.getCenter(new THREE.Vector3());
+        const horizDist = Math.hypot(hookTip.x - center.x, hookTip.z - center.z);
+        const vertDist = Math.abs(hookTip.y - box.max.y);
+        const score = horizDist + vertDist * 0.45;
+        if (horizDist < 4.5 && score < bestDist) {
+          bestDist = score;
+          best = c;
+        }
+      }
+
+      if (best) {
+        attachedCargo = best;
+        const cargoIndex = cargoList.indexOf(best);
+        if (cargoIndex >= 0) cargoList.splice(cargoIndex, 1);
+        if (trainingActive && trainingStage === 'pickup' && best === trainingTargetCargo) {
+          trainingStage = 'transport';
+          trainingPickupMarker.visible = false;
+          setTrainingMessage('Carga enganchada. Levántala por encima de 1,2 m y llévala al anillo verde.');
+        }
+        setStatus('Carga enganchada en manual');
+      } else {
+        setStatus('Acerca el gancho a un paquete y baja más');
+      }
+    }
+    document.getElementById('btn-attach').addEventListener('click', tryToggleAttach);
+
+    let autoActive = false;
+    let autoStep = 0;
+    let truckCargo = null;
+    let autoTimer = 0;
+    let truckQueue = [];
+    let currentDropSpot = null;
+    let currentCargo = null;
+    const autoButton = document.getElementById('btn-auto');
+    const stopButton = document.getElementById('btn-stop');
+    const resetButton = document.getElementById('btn-reset');
+    const pauseButton = document.getElementById('btn-pause');
+    const pauseControlStates = new Map();
+    const joystickBases = ['joy1', 'joy2'].map(id => document.getElementById(id));
+    const TRAILER_BED_Y = 1.525;
+    const TRUCK_STOP_X = -3.8;
+    const TRUCK_STOP_Z = 0;
+    const TRUCK_ARRIVAL_Z = -58;
+    const TRUCK_EXIT_Z = 58;
+
+    function moveTowards(cur, target, step) {
+      const diff = target - cur;
+      if (Math.abs(diff) <= step) return target;
+      return cur + Math.sign(diff) * step;
+    }
+
+    function getCargoHeight(type) {
+      const heights = {
+        small8: 0.4,
+        med4: 0.6,
+        large2: 0.44,
+        xl1: 0.68
+      };
+      return heights[type] ?? 0.68;
+    }
+
+    function placeCargoOnSurface(cargo, x, surfaceY, z) {
+      cargo.position.set(x, surfaceY, z);
+      cargo.rotation.set(0, 0, 0);
+      cargo.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(cargo);
+      cargo.position.y += surfaceY - bounds.min.y;
+      cargo.updateMatrixWorld(true);
+    }
+
+    function overlapsHorizontally(a, b) {
+      return a.min.x < b.max.x && a.max.x > b.min.x &&
+        a.min.z < b.max.z && a.max.z > b.min.z;
+    }
+
+    function isSupportedContact(loadBounds, obstacleBounds) {
+      return overlapsHorizontally(loadBounds, obstacleBounds) &&
+        loadBounds.min.y >= obstacleBounds.max.y - 0.08;
+    }
+
+    function isIntentionalPickupContact(hookBounds, cargoBounds) {
+      const center = hookBounds.getCenter(new THREE.Vector3());
+      return center.x >= cargoBounds.min.x - 0.7 &&
+        center.x <= cargoBounds.max.x + 0.7 &&
+        center.z >= cargoBounds.min.z - 0.7 &&
+        center.z <= cargoBounds.max.z + 0.7;
+    }
+
+    function inspectCraneSafety() {
+      scene.updateMatrixWorld(true);
+      const hookBounds = new THREE.Box3().setFromObject(hookGroup);
+      const nearbyHookBounds = hookBounds.clone().expandByScalar(SAFETY_PROXIMITY_MARGIN);
+      const loadBounds = attachedCargo
+        ? new THREE.Box3().setFromObject(attachedCargo)
+        : null;
+      const nearbyLoadBounds = loadBounds
+        ? loadBounds.clone().expandByScalar(SAFETY_PROXIMITY_MARGIN)
+        : null;
+      const cargoObstacles = [...cargoList, ...truckQueue.map(item => item.mesh)];
+      const cargoSet = new Set(cargoObstacles);
+      const obstacles = [
+        ...craneStaticObstacles,
+        ...(truckGroup.visible ? truckCollisionMeshes : []),
+        ...cargoObstacles
+      ];
+      let nearObstacle = null;
+
+      for (const obstacle of obstacles) {
+        if (!obstacle.visible) continue;
+        obstacle.updateWorldMatrix(true, false);
+        const obstacleBounds = new THREE.Box3().setFromObject(obstacle);
+        const isCargo = cargoSet.has(obstacle);
+        const loadSupported = loadBounds && isSupportedContact(loadBounds, obstacleBounds);
+        const loadOnTruckBed = loadBounds && obstacle === trailerBed &&
+          isSupportedContact(loadBounds, obstacleBounds);
+        const intentionalPickup = isCargo && isIntentionalPickupContact(hookBounds, obstacleBounds);
+        const hookContact = hookBounds.intersectsBox(obstacleBounds) &&
+          !intentionalPickup && !loadOnTruckBed;
+        const loadContact = loadBounds && loadBounds.intersectsBox(obstacleBounds) &&
+          !loadSupported;
+        if (hookContact || loadContact) return { collision: obstacle, nearObstacle: obstacle };
+
+        const hookNearObstacle = nearbyHookBounds.intersectsBox(obstacleBounds) &&
+          !intentionalPickup && !loadOnTruckBed;
+        const loadNearObstacle = nearbyLoadBounds &&
+          nearbyLoadBounds.intersectsBox(obstacleBounds) &&
+          !loadSupported;
+        if (!nearObstacle && (hookNearObstacle || loadNearObstacle)) {
+          nearObstacle = obstacle;
+        }
+      }
+      return { collision: null, nearObstacle };
+    }
+
+    function updateMotorSound(axisSpeeds) {
+      if (!soundEnabled || !audioContext || !motorChannels.bridge) return;
+      const now = audioContext.currentTime;
+      Object.entries(motorChannels).forEach(([axis, channel]) => {
+        const signedSpeed = isStopped ? 0 : axisSpeeds[axis];
+        const speed = Math.min(Math.abs(signedSpeed), 12);
+        if (speed <= 0.04) {
+          channel.gain.gain.setTargetAtTime(0, now, 0.025);
+          return;
+        }
+        channel.oscillator.frequency.setTargetAtTime(
+          channel.baseFrequency + speed * channel.pitchScale +
+            (signedSpeed < 0 ? channel.reversePitch : 0),
+          now,
+          0.06
+        );
+        channel.filter.frequency.setTargetAtTime(
+          channel.filterFrequency + speed * channel.filterScale,
+          now,
+          0.06
+        );
+        channel.gain.gain.setTargetAtTime(
+          channel.maxGain * (0.25 + speed / 15),
+          now,
+          0.06
+        );
+      });
+    }
+
+    function getStockSlots(x, zStep) {
+      const zOffsets = [0];
+      for (let i = 1; i <= 4; i++) zOffsets.push(-i * zStep, i * zStep);
+      const zSlots = [...new Set(zOffsets.map(offset =>
+        THREE.MathUtils.clamp(6.0 + offset, -24, 24)
+      ))];
+      const xOffsets = [-17.2, -15.2, -6.6, -4.4, -2.2, 0, 2.0];
+      const xSlots = xOffsets.map(offset => x + offset);
+      return xSlots.flatMap(slotX =>
+        zSlots.map(z => ({ x: slotX, z }))
+      );
+    }
+
+    function findBestStockSpot(x, zStep, cargo) {
+      const stock = cargoList.filter(item =>
+        item !== cargo && !item.userData.onTruck && item !== attachedCargo
+      );
+      const slots = getStockSlots(x, zStep);
+      const pileContents = slot => stock.filter(item =>
+        Math.abs(item.position.x - slot.x) < 0.85 &&
+        Math.abs(item.position.z - slot.z) < 1.25
+      );
+
+      for (const slot of slots) {
+        if (pileContents(slot).length === 0) return { x: slot.x, y: 0, z: slot.z };
+      }
+
+      for (const slot of slots) {
+        const contents = pileContents(slot);
+        if (contents.length > 0 && contents.length < 4) {
+          const topY = contents.reduce((top, item) =>
+            Math.max(top, new THREE.Box3().setFromObject(item).max.y), 0
+          );
+          return { x: slot.x, y: topY, z: slot.z };
+        }
+      }
+
+      return null;
+    }
+
+    let stockPileRecycled = false;
+
+    function recycleOldestStockPile() {
+      const stock = cargoList.filter(item =>
+        !item.userData.onTruck && item !== attachedCargo
+      );
+      let oldestPile = null;
+      let oldestSequence = Infinity;
+
+      for (const slot of getStockSlots(8.2, 6.0)) {
+        const pile = stock.filter(item =>
+          Math.abs(item.position.x - slot.x) < 0.85 &&
+          Math.abs(item.position.z - slot.z) < 1.25
+        );
+        if (pile.length === 0) continue;
+
+        const pileSequence = Math.min(...pile.map(item =>
+          Number.isFinite(item.userData.stockSequence)
+            ? item.userData.stockSequence
+            : Infinity
+        ));
+        if (!oldestPile || pileSequence < oldestSequence) {
+          oldestSequence = pileSequence;
+          oldestPile = pile;
+        }
+      }
+
+      if (!oldestPile) return false;
+      for (const cargo of oldestPile) {
+        const index = cargoList.indexOf(cargo);
+        if (index >= 0) cargoList.splice(index, 1);
+        scene.remove(cargo);
+        cargo.traverse(object => {
+          if (object.geometry) object.geometry.dispose();
+        });
+      }
+      stockPileRecycled = true;
+      return true;
+    }
+
+    function findAvailableStockSpot(x, zStep, cargo) {
+      let spot = findBestStockSpot(x, zStep, cargo);
+      if (!spot && recycleOldestStockPile()) {
+        spot = findBestStockSpot(x, zStep, cargo);
+      }
+      return spot;
+    }
+
+    function autoStockStatus(message) {
+      if (!stockPileRecycled) return message;
+      stockPileRecycled = false;
+      return `AUTO: Montón antiguo reciclado; ${message.replace(/^AUTO:\s*/, '')}`;
+    }
+
+    function pickCargoFromStockByType(type) {
+      const index = cargoList.findIndex(item =>
+        item.userData.type === type && !item.userData.onTruck && item !== attachedCargo
+      );
+      if (index < 0) return null;
+      return cargoList.splice(index, 1)[0];
+    }
+
+    function attachCargoToTruck(cargo, x, y, z) {
+      const stockIndex = cargoList.indexOf(cargo);
+      if (stockIndex >= 0) cargoList.splice(stockIndex, 1);
+      truckGroup.add(cargo);
+      placeCargoOnSurface(cargo, x, y, z);
+      cargo.userData.onTruck = true;
+      cargo.userData.isTruckCargo = true;
+    }
+
+    function placeCargoInStock(cargo, spot) {
+      placeCargoOnSurface(cargo, spot.x, spot.y, spot.z);
+      cargo.userData.onTruck = false;
+      cargo.userData.isTruckCargo = false;
+      if (!cargoList.includes(cargo)) {
+        cargo.userData.stockSequence = stockSequence++;
+        cargoList.push(cargo);
+      }
+    }
+
+    function detachCargoFromTruckToCrane(cargo) {
+      truckGroup.updateMatrixWorld(true);
+      cargo.updateWorldMatrix(true, false);
+      const worldPosition = cargo.getWorldPosition(new THREE.Vector3());
+      const worldRotation = cargo.getWorldQuaternion(new THREE.Quaternion());
+      truckGroup.remove(cargo);
+      scene.add(cargo);
+      cargo.position.copy(worldPosition);
+      cargo.quaternion.copy(worldRotation);
+      cargo.userData.onTruck = false;
+      cargo.userData.isTruckCargo = false;
+      attachedCargo = cargo;
+    }
+
+    function clearTruckCargo(restoreToStock = false) {
+      if (restoreToStock) truckGroup.updateMatrixWorld(true);
+      for (const child of [...truckGroup.children]) {
+        if (!child.userData.isTruckCargo) continue;
+        if (restoreToStock) {
+          child.updateWorldMatrix(true, false);
+          const worldPosition = child.getWorldPosition(new THREE.Vector3());
+          const worldRotation = child.getWorldQuaternion(new THREE.Quaternion());
+          truckGroup.remove(child);
+          scene.add(child);
+          child.position.copy(worldPosition);
+          child.quaternion.copy(worldRotation);
+          child.userData.onTruck = false;
+          child.userData.isTruckCargo = false;
+          const stockSpot = findBestStockSpot(8.2, 6.0, child);
+          if (stockSpot) placeCargoInStock(child, stockSpot);
+          else if (!cargoList.includes(child)) cargoList.push(child);
+          continue;
+        }
+        truckGroup.remove(child);
+        child.traverse(object => {
+          if (object.geometry) object.geometry.dispose();
+        });
+      }
+      truckCargo = null;
+      truckQueue = [];
+    }
+
+    function setAutoActive(active) {
+      autoActive = active;
+      autoButton.classList.toggle('auto-on', active);
+      autoButton.textContent = active ? 'MANUAL' : 'AUTO';
+      autoButton.title = active
+        ? 'Cambiar a MANUAL y retirar los camiones'
+        : 'Iniciar el ciclo automático';
+      resetButton.disabled = active;
+    }
+
+    function switchToManualMode() {
+      if (currentCargo && currentCargo !== attachedCargo &&
+          !currentCargo.userData.onTruck && !cargoList.includes(currentCargo)) {
+        cargoList.push(currentCargo);
+      }
+      setAutoActive(false);
+      clearTruckCargo(true);
+      truckGroup.visible = false;
+      truckGroup.position.set(TRUCK_STOP_X, 0, TRUCK_EXIT_Z);
+      autoStep = 0;
+      autoTimer = 0;
+      currentDropSpot = null;
+      currentCargo = null;
+    }
+
+    function spawnTruckBatch(batch) {
+      clearTruckCargo();
+      const paint = truckPaint[batch];
+      if (!paint) throw new Error(`Lote de camión no válido: ${batch}`);
+      truckCabMat.color.setHex(paint.cab);
+      trailerMat.color.setHex(paint.trailer);
+      truckGroup.position.set(TRUCK_STOP_X, 0, TRUCK_ARRIVAL_Z);
+      truckGroup.visible = true;
+
+      let cargoItems = [];
+      if (batch === 1) {
+        cargoItems = [{ type: 'small8', x: 0, z: -1.6 }];
+      } else if (batch === 2) {
+        cargoItems = [
+          { type: 'small8', x: -0.9, z: -3.9 },
+          { type: 'small8', x: 0.9, z: -3.9 },
+          { type: 'large2', x: 0, z: -1.7 }
+        ];
+      }
+
+      truckQueue = cargoItems.map(item => {
+        const mesh = createTubeBundle(item.type, 5.2);
+        mesh.userData.isTruckCargo = true;
+        mesh.userData.onTruck = true;
+        truckGroup.add(mesh);
+        placeCargoOnSurface(mesh, item.x, TRAILER_BED_Y, item.z);
+        return { mesh };
+      });
+      truckCargo = truckQueue.length ? truckQueue[0].mesh : null;
+    }
+
+    function startAutoCycle() {
+      autoStep = 0;
+      autoTimer = 0;
+      currentDropSpot = null;
+      currentCargo = null;
+      const hasVeryLargeCargo = cargoList.some(item =>
+        item.userData.type === 'xl1' && !item.userData.onTruck
+      );
+      if (!hasVeryLargeCargo) {
+        const stockSpot = findAvailableStockSpot(8.2, 6.0, null);
+        if (!stockSpot) {
+          setAutoActive(false);
+          setStatus('AUTO detenido: no hay espacio para reponer el paquete muy grande');
+          return;
+        }
+        const cargo = createTubeBundle('xl1');
+        scene.add(cargo);
+        placeCargoInStock(cargo, stockSpot);
+      }
+      spawnTruckBatch(1);
+      setStatus(autoStockStatus('AUTO: Camión entrando al almacén...'));
+    }
+
+    document.getElementById('btn-auto').addEventListener('click', () => {
+      if (isStopped) return;
+      if (autoActive) {
+        switchToManualMode();
+        setStatus('Listo (Manual)');
+        return;
+      }
+      if (!autoActive && attachedCargo) {
+        setStatus('Suelta la carga antes de iniciar AUTO');
+        return;
+      }
+      if (!autoActive && (trainingActive || trainingPanel.style.display !== 'none')) stopTraining();
+      setAutoActive(true);
+      startAutoCycle();
+    });
+
+    const near = (a, b, eps = 0.05) => Math.abs(a - b) <= eps;
+    const AUTO_CRANE_SPEED = 2.2;
+
+    function updateAuto(dt) {
+      if (!autoActive || isStopped) return;
+      const s = AUTO_CRANE_SPEED * dt;
+
+      // --- CAMIÓN 1 (1 paquete pequeño) ---
+      if (autoStep === 0) {
+        truckGroup.position.z = moveTowards(truckGroup.position.z, TRUCK_STOP_Z, 8.5 * dt);
+        if (near(truckGroup.position.z, TRUCK_STOP_Z, 0.15)) {
+          truckGroup.position.z = TRUCK_STOP_Z;
+          autoStep = 1;
+          autoTimer = 3.0;
+          setStatus('AUTO: Camión 1 detenido (espera 3s)...');
+        }
+      } else if (autoStep === 1) {
+        autoTimer -= dt;
+        if (autoTimer <= 0) {
+          autoTimer = 0;
+          autoStep = 2;
+          setStatus('AUTO: Puente sobre Camión 1...');
+        }
+      } else if (autoStep === 2) {
+        trolleyX = moveTowards(trolleyX, TRUCK_STOP_X, s);
+        bridgeZ = moveTowards(bridgeZ, TRUCK_STOP_Z - 1.6, s);
+        cableLen = moveTowards(cableLen, 2.2, s);
+        if (near(trolleyX, TRUCK_STOP_X) && near(bridgeZ, TRUCK_STOP_Z - 1.6) && near(cableLen, 2.2)) {
+          trolleyX = TRUCK_STOP_X;
+          bridgeZ = TRUCK_STOP_Z - 1.6;
+          cableLen = 2.2;
+          autoStep = 3;
+          setStatus('AUTO: Bajando gancho sobre Camión 1...');
+        }
+      } else if (autoStep === 3) {
+        cableLen = moveTowards(cableLen, 7.6, s);
+        if (near(cableLen, 7.6)) {
+          cableLen = 7.6;
+          const item = truckQueue.shift();
+          if (item) detachCargoFromTruckToCrane(item.mesh);
+          autoStep = 4;
+          setStatus('AUTO: Elevando paquete del Camión 1...');
+        }
+      } else if (autoStep === 4) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        if (near(cableLen, 3.0)) {
+          cableLen = 3.0;
+          currentDropSpot = findAvailableStockSpot(8.2, 6.0, attachedCargo);
+          if (!currentDropSpot) {
+            switchToManualMode();
+            setStatus('AUTO detenido: no hay espacio disponible en el acopio');
+            return;
+          }
+          autoStep = 5;
+          setStatus(autoStockStatus('AUTO: Trasladando a zona de acopio...'));
+        }
+      } else if (autoStep === 5) {
+        trolleyX = moveTowards(trolleyX, currentDropSpot.x, s);
+        bridgeZ = moveTowards(bridgeZ, currentDropSpot.z, s);
+        if (near(trolleyX, currentDropSpot.x) && near(bridgeZ, currentDropSpot.z)) {
+          trolleyX = currentDropSpot.x;
+          bridgeZ = currentDropSpot.z;
+          autoStep = 6;
+          setStatus('AUTO: Depositando en acopio...');
+        }
+      } else if (autoStep === 6) {
+        const targetCable = THREE.MathUtils.clamp(9.0 - currentDropSpot.y * 0.7, 4.0, 9.2);
+        cableLen = moveTowards(cableLen, targetCable, s);
+        if (near(cableLen, targetCable)) {
+          cableLen = targetCable;
+          if (attachedCargo) {
+            placeCargoInStock(attachedCargo, currentDropSpot);
+            attachedCargo = null;
+          }
+          autoStep = 7;
+          setStatus('AUTO: Subiendo gancho...');
+        }
+      } else if (autoStep === 7) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        if (near(cableLen, 3.0)) {
+          cableLen = 3.0;
+          autoStep = 8;
+          autoTimer = 3.0;
+          setStatus('AUTO: Camión 1 saliendo...');
+        }
+      } else if (autoStep === 8) {
+        truckGroup.position.z = moveTowards(truckGroup.position.z, TRUCK_EXIT_Z, 8.5 * dt);
+        if (near(truckGroup.position.z, TRUCK_EXIT_Z)) {
+          truckGroup.position.z = TRUCK_EXIT_Z;
+          truckGroup.visible = false;
+          autoTimer -= dt;
+          if (autoTimer <= 0) {
+            spawnTruckBatch(2);
+            autoStep = 9;
+            setStatus('AUTO: Camión 2 entrando (2 pequeños + 1 grande)...');
+          }
+        }
+      }
+
+      // --- CAMIÓN 2 (3 paquetes: 2 pequeños + 1 grande) ---
+      else if (autoStep === 9) {
+        truckGroup.position.z = moveTowards(truckGroup.position.z, TRUCK_STOP_Z, 8.5 * dt);
+        if (near(truckGroup.position.z, TRUCK_STOP_Z)) {
+          truckGroup.position.z = TRUCK_STOP_Z;
+          autoStep = 10;
+          autoTimer = 3.0;
+          setStatus('AUTO: Camión 2 detenido (espera 3s)...');
+        }
+      } else if (autoStep === 10) {
+        autoTimer -= dt;
+        if (autoTimer <= 0) {
+          autoStep = 11;
+          setStatus('AUTO: Descargando Camión 2...');
+        }
+      } else if (autoStep === 11) {
+        if (truckQueue.length === 0) {
+          autoStep = 15;
+          setStatus('AUTO: Camión 2 descargado, subiendo gancho...');
+          return;
+        }
+        const nextItem = truckQueue[0];
+        const targetX = TRUCK_STOP_X + nextItem.mesh.position.x;
+        const targetZ = TRUCK_STOP_Z + nextItem.mesh.position.z;
+        trolleyX = moveTowards(trolleyX, targetX, s);
+        bridgeZ = moveTowards(bridgeZ, targetZ, s);
+        cableLen = moveTowards(cableLen, 2.2, s);
+        if (near(trolleyX, targetX) && near(bridgeZ, targetZ) && near(cableLen, 2.2)) {
+          autoStep = 12;
+          setStatus('AUTO: Bajando gancho para recoger carga del Camión 2...');
+        }
+      } else if (autoStep === 12) {
+        const nextItem = truckQueue[0];
+        const dropCable = THREE.MathUtils.clamp(7.6 - (nextItem.mesh.position.y - TRAILER_BED_Y) * 0.7, 4.0, 9.0);
+        cableLen = moveTowards(cableLen, dropCable, s);
+        if (near(cableLen, dropCable)) {
+          const item = truckQueue.shift();
+          if (item) detachCargoFromTruckToCrane(item.mesh);
+          currentDropSpot = findAvailableStockSpot(8.2, 6.0, attachedCargo);
+          if (!currentDropSpot) {
+            switchToManualMode();
+            setStatus('AUTO detenido: no hay espacio disponible en el acopio');
+            return;
+          }
+          autoStep = 13;
+          setStatus(autoStockStatus('AUTO: Elevando paquete del Camión 2...'));
+        }
+      } else if (autoStep === 13) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        if (near(cableLen, 3.0)) {
+          cableLen = 3.0;
+          autoStep = 30;
+          setStatus('AUTO: Trasladando paquete al acopio...');
+        }
+      } else if (autoStep === 30) {
+        trolleyX = moveTowards(trolleyX, currentDropSpot.x, s);
+        bridgeZ = moveTowards(bridgeZ, currentDropSpot.z, s);
+        if (near(trolleyX, currentDropSpot.x) && near(bridgeZ, currentDropSpot.z)) {
+          trolleyX = currentDropSpot.x;
+          bridgeZ = currentDropSpot.z;
+          autoStep = 31;
+          setStatus('AUTO: Depositando paquete en acopio...');
+        }
+      } else if (autoStep === 31) {
+        const targetCable = THREE.MathUtils.clamp(9.0 - currentDropSpot.y * 0.7, 4.0, 9.2);
+        cableLen = moveTowards(cableLen, targetCable, s);
+        if (near(cableLen, targetCable)) {
+          cableLen = targetCable;
+          if (attachedCargo) {
+            placeCargoInStock(attachedCargo, currentDropSpot);
+            attachedCargo = null;
+          }
+          autoStep = 14;
+          autoTimer = 1.2;
+          setStatus(`AUTO: Paquete depositado (${truckQueue.length} restantes)...`);
+        }
+      } else if (autoStep === 14) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        autoTimer -= dt;
+        if (near(cableLen, 3.0) && autoTimer <= 0) {
+          cableLen = 3.0;
+          autoStep = 11;
+        }
+      } else if (autoStep === 15) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        if (near(cableLen, 3.0)) {
+          cableLen = 3.0;
+          autoStep = 16;
+          autoTimer = 3.0;
+          setStatus('AUTO: Camión 2 saliendo...');
+        }
+      } else if (autoStep === 16) {
+        truckGroup.position.z = moveTowards(truckGroup.position.z, TRUCK_EXIT_Z, 8.5 * dt);
+        if (near(truckGroup.position.z, TRUCK_EXIT_Z)) {
+          truckGroup.position.z = TRUCK_EXIT_Z;
+          truckGroup.visible = false;
+          autoTimer -= dt;
+          if (autoTimer <= 0) {
+            spawnTruckBatch(3);
+            autoStep = 17;
+            setStatus('AUTO: Camión 3 (vacío) entrando...');
+          }
+        }
+      }
+
+      // --- CAMIÓN 3 (vacío: cargar 1 pequeño + 1 muy grande encima) ---
+      else if (autoStep === 17) {
+        truckGroup.position.z = moveTowards(truckGroup.position.z, TRUCK_STOP_Z, 8.5 * dt);
+        if (near(truckGroup.position.z, TRUCK_STOP_Z)) {
+          truckGroup.position.z = TRUCK_STOP_Z;
+          autoStep = 18;
+          autoTimer = 3.0;
+          setStatus('AUTO: Camión 3 detenido (espera 3s)...');
+        }
+      } else if (autoStep === 18) {
+        autoTimer -= dt;
+        if (autoTimer <= 0) {
+          currentCargo = pickCargoFromStockByType('small8');
+          if (!currentCargo) {
+            switchToManualMode();
+            setStatus('AUTO detenido: no hay paquete pequeño disponible');
+            return;
+          }
+          autoStep = 19;
+          setStatus('AUTO: Yendo a por paquete pequeño para Camión 3...');
+        }
+      } else if (autoStep === 19) {
+        if (!currentCargo) { autoStep = 24; return; }
+        cableLen = moveTowards(cableLen, 3.0, s);
+        if (near(cableLen, 3.0)) {
+          cableLen = 3.0;
+          trolleyX = moveTowards(trolleyX, currentCargo.position.x, s);
+          bridgeZ = moveTowards(bridgeZ, currentCargo.position.z, s);
+          if (near(trolleyX, currentCargo.position.x) && near(bridgeZ, currentCargo.position.z)) {
+            trolleyX = currentCargo.position.x;
+            bridgeZ = currentCargo.position.z;
+            autoStep = 32;
+            setStatus('AUTO: Bajando gancho para recoger paquete pequeño...');
+          }
+        }
+      } else if (autoStep === 32) {
+        const pickCable = THREE.MathUtils.clamp(9.0 - currentCargo.position.y * 0.7, 4.0, 9.2);
+        cableLen = moveTowards(cableLen, pickCable, s);
+        if (near(cableLen, pickCable)) {
+          cableLen = pickCable;
+          const stockIndex = cargoList.indexOf(currentCargo);
+          if (stockIndex >= 0) cargoList.splice(stockIndex, 1);
+          attachedCargo = currentCargo;
+          autoStep = 20;
+          autoTimer = 2.0;
+          setStatus('AUTO: Paquete pequeño enganchado (espera 2s)...');
+        }
+      } else if (autoStep === 20) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        autoTimer -= dt;
+        if (near(cableLen, 3.0) && autoTimer <= 0) {
+          cableLen = 3.0;
+          autoStep = 21;
+          setStatus('AUTO: Cargando paquete pequeño en Camión 3...');
+        }
+      } else if (autoStep === 21) {
+        trolleyX = moveTowards(trolleyX, TRUCK_STOP_X, s);
+        bridgeZ = moveTowards(bridgeZ, TRUCK_STOP_Z - 1.6, s);
+        if (near(trolleyX, TRUCK_STOP_X) && near(bridgeZ, TRUCK_STOP_Z - 1.6)) {
+          trolleyX = TRUCK_STOP_X;
+          bridgeZ = TRUCK_STOP_Z - 1.6;
+          cableLen = moveTowards(cableLen, 7.6, s);
+          if (near(cableLen, 7.6)) {
+            cableLen = 7.6;
+            if (attachedCargo) {
+              attachCargoToTruck(attachedCargo, 0, TRAILER_BED_Y, -1.6);
+              attachedCargo = null;
+            }
+            autoStep = 22;
+            autoTimer = 2.0;
+            setStatus('AUTO: Paquete pequeño cargado (espera 2s)...');
+          }
+        }
+      } else if (autoStep === 22) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        autoTimer -= dt;
+        if (near(cableLen, 3.0) && autoTimer <= 0) {
+          cableLen = 3.0;
+          currentCargo = pickCargoFromStockByType('xl1');
+          if (!currentCargo) {
+            switchToManualMode();
+            setStatus('AUTO detenido: no hay paquete muy grande disponible');
+            return;
+          }
+          autoStep = 23;
+          setStatus('AUTO: Yendo a por tubo muy grande...');
+        }
+      } else if (autoStep === 23) {
+        if (!currentCargo) { autoStep = 25; return; }
+        cableLen = moveTowards(cableLen, 3.0, s);
+        if (near(cableLen, 3.0)) {
+          cableLen = 3.0;
+          trolleyX = moveTowards(trolleyX, currentCargo.position.x, s);
+          bridgeZ = moveTowards(bridgeZ, currentCargo.position.z, s);
+          if (near(trolleyX, currentCargo.position.x) && near(bridgeZ, currentCargo.position.z)) {
+            trolleyX = currentCargo.position.x;
+            bridgeZ = currentCargo.position.z;
+            autoStep = 33;
+            setStatus('AUTO: Bajando gancho para recoger tubo muy grande...');
+          }
+        }
+      } else if (autoStep === 33) {
+        const pickCable = THREE.MathUtils.clamp(9.0 - currentCargo.position.y * 0.7, 4.0, 9.2);
+        cableLen = moveTowards(cableLen, pickCable, s);
+        if (near(cableLen, pickCable)) {
+          cableLen = pickCable;
+          const stockIndex = cargoList.indexOf(currentCargo);
+          if (stockIndex >= 0) cargoList.splice(stockIndex, 1);
+          attachedCargo = currentCargo;
+          autoStep = 24;
+          autoTimer = 2.0;
+          setStatus('AUTO: Tubo muy grande enganchado (espera 2s)...');
+        }
+      } else if (autoStep === 24) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        autoTimer -= dt;
+        if (near(cableLen, 3.0) && autoTimer <= 0) {
+          cableLen = 3.0;
+          autoStep = 25;
+          setStatus('AUTO: Colocando tubo muy grande encima...');
+        }
+      } else if (autoStep === 25) {
+        trolleyX = moveTowards(trolleyX, TRUCK_STOP_X, s);
+        bridgeZ = moveTowards(bridgeZ, TRUCK_STOP_Z - 1.6, s);
+        const stackCable = THREE.MathUtils.clamp(7.6 - getCargoHeight('small8') * 0.7, 4.0, 9.0);
+        if (near(trolleyX, TRUCK_STOP_X) && near(bridgeZ, TRUCK_STOP_Z - 1.6)) {
+          trolleyX = TRUCK_STOP_X;
+          bridgeZ = TRUCK_STOP_Z - 1.6;
+          cableLen = moveTowards(cableLen, stackCable, s);
+          if (near(cableLen, stackCable)) {
+            cableLen = stackCable;
+            if (attachedCargo) {
+              attachCargoToTruck(attachedCargo, 0, TRAILER_BED_Y + getCargoHeight('small8'), -1.6);
+              attachedCargo = null;
+            }
+            autoStep = 26;
+            autoTimer = 3.0;
+            setStatus('AUTO: Carga completa en Camión 3, subiendo gancho...');
+          }
+        }
+      } else if (autoStep === 26) {
+        cableLen = moveTowards(cableLen, 3.0, s);
+        autoTimer -= dt;
+        if (near(cableLen, 3.0) && autoTimer <= 0) {
+          cableLen = 3.0;
+          autoStep = 27;
+          setStatus('AUTO: Camión 3 saliendo...');
+        }
+      } else if (autoStep === 27) {
+        truckGroup.position.z = moveTowards(truckGroup.position.z, TRUCK_EXIT_Z, 8.5 * dt);
+        if (near(truckGroup.position.z, TRUCK_EXIT_Z)) {
+          truckGroup.position.z = TRUCK_EXIT_Z;
+          truckGroup.visible = false;
+          autoStep = 28;
+          autoTimer = 5.0;
+          setStatus('AUTO: Ciclo completado, reinicio en 5s...');
+        }
+      } else if (autoStep === 28) {
+        autoTimer -= dt;
+        if (autoTimer <= 0) {
+          startAutoCycle();
+        }
+      }
+    }
+    const btnDay = document.getElementById('btn-day');
+    const btnNight = document.getElementById('btn-night');
+    const btnDNAuto = document.getElementById('btn-dn-auto');
+
+    function setDN(mode) {
+      dnMode = mode;
+      [btnDay, btnNight, btnDNAuto].forEach(b => b.classList.remove('active'));
+      if (mode === 'day') { btnDay.classList.add('active'); timeOfDay = 0.25; }
+      if (mode === 'night') { btnNight.classList.add('active'); timeOfDay = 0.78; }
+      if (mode === 'auto') btnDNAuto.classList.add('active');
+    }
+    btnDay.addEventListener('click', () => setDN('day'));
+    btnNight.addEventListener('click', () => setDN('night'));
+    btnDNAuto.addEventListener('click', () => setDN('auto'));
+
+    function setSimulationPaused(paused, updateStatus = true) {
+      if (simulationPaused === paused) return;
+      simulationPaused = paused;
+      pauseButton.textContent = paused ? 'CONTINUAR' : 'PAUSAR';
+      pauseButton.title = paused ? 'Reanudar la escena' : 'Congelar o reanudar la escena';
+      pauseButton.setAttribute('aria-pressed', String(paused));
+      pauseButton.classList.toggle('auto-on', paused);
+
+      if (paused) {
+        pauseControlStates.clear();
+        document.querySelectorAll('#hud button:not(#btn-pause):not(#btn-exit), #hud select').forEach(control => {
+          pauseControlStates.set(control, control.disabled);
+          control.disabled = true;
+        });
+        joystickBases.forEach(base => { base.style.pointerEvents = 'none'; });
+        joystickResetters.forEach(reset => reset());
+        updateMotorSound({ bridge: 0, trolley: 0, hoist: 0 });
+        if (collisionWarningTimeout !== null) {
+          clearTimeout(collisionWarningTimeout);
+          collisionWarningTimeout = null;
+        }
+        if (updateStatus) setStatus('SIMULACIÓN EN PAUSA');
+        return;
+      }
+
+      pauseControlStates.forEach((wasDisabled, control) => {
+        control.disabled = wasDisabled;
+      });
+      pauseControlStates.clear();
+      joystickBases.forEach(base => { base.style.pointerEvents = ''; });
+      lastT = performance.now();
+      if (collisionWarning.style.display !== 'none') scheduleCollisionWarningDismissal();
+      if (updateStatus) {
+        setStatus(isStopped
+          ? 'PARO DE EMERGENCIA ACTIVO'
+          : autoActive ? 'AUTO reanudado' : 'Maniobra reanudada');
+      }
+    }
+
+    pauseButton.addEventListener('click', () => setSimulationPaused(!simulationPaused));
+
+    stopButton.addEventListener('click', () => {
+      isStopped = !isStopped;
+      stopButton.classList.toggle('stopped', isStopped);
+      if (isStopped && autoActive) switchToManualMode();
+      setStatus(isStopped ? 'PARO DE EMERGENCIA ACTIVO' : 'Listo (Manual)');
+    });
+
+    resetButton.addEventListener('click', () => {
+      if (autoActive) {
+        setStatus('Detén AUTO antes de recuperar el modo manual');
+        return;
+      }
+      isStopped = false;
+      stopButton.classList.remove('stopped');
+      if (collisionWarningTimeout !== null) {
+        clearTimeout(collisionWarningTimeout);
+        collisionWarningTimeout = null;
+      }
+      collisionWarning.style.display = 'none';
+      collisionWarning.textContent = '';
+      setStatus('Maniobra recuperada; se conserva la posición actual de la grúa y la carga');
+    });
+
+    document.getElementById('btn-enter').addEventListener('click', () => {
+      document.getElementById('start-screen').style.display = 'none';
+      document.getElementById('hud').style.display = 'block';
+    });
+
+    document.getElementById('btn-exit').addEventListener('click', () => {
+      setSimulationPaused(false, false);
+      switchToManualMode();
+      document.getElementById('hud').style.display = 'none';
+      document.getElementById('start-screen').style.display = 'flex';
+      stopTraining();
+    });
+
+    const cabLookOffset = { yaw: 0, pitch: 0 };
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (activeCam !== 'cabina' || (e.buttons & 1) === 0) return;
+      cabLookOffset.yaw = THREE.MathUtils.clamp(
+        cabLookOffset.yaw - e.movementX * 0.004,
+        -0.9,
+        0.9
+      );
+      cabLookOffset.pitch = THREE.MathUtils.clamp(
+        cabLookOffset.pitch - e.movementY * 0.003,
+        -0.5,
+        0.4
+      );
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let lastT = performance.now();
+    let cabTarget = null;
+
+    // ---------------------------------------------------------
+    // SOPORTE GAMEPAD (MANDO PC)
+    // ---------------------------------------------------------
+    const gpPrevButtons = [];
+    let gpConnected = false;
+
+    function deadzone(val, dz = 0.16) {
+      return Math.abs(val) < dz ? 0 : (val - Math.sign(val) * dz) / (1 - dz);
+    }
+
+    function justPressed(pad, index) {
+      const pressed = Boolean(pad.buttons[index] && pad.buttons[index].pressed);
+      const wasPressed = Boolean(gpPrevButtons[index]);
+      gpPrevButtons[index] = pressed;
+      return pressed && !wasPressed;
+    }
+
+    function setCameraMode(mode) {
+      activeCam = mode;
+      controls.enabled = (activeCam === 'orbital');
+      document.querySelectorAll('[data-cam]').forEach(b => {
+        b.classList.toggle('active', b.dataset.cam === mode);
+      });
+    }
+    document.querySelectorAll('[data-cam]').forEach(button => {
+      button.addEventListener('click', () => setCameraMode(button.dataset.cam));
+    });
+
+    function pollGamepad() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const pad = pads && (pads[0] || pads[1] || pads[2] || pads[3]);
+      if (!pad) {
+        gpConnected = false;
+        return { x: 0, y: 0, hoist: 0, rx: 0, ry: 0 };
+      }
+
+      if (!gpConnected) {
+        gpConnected = true;
+        setStatus('Mando conectado: ' + (pad.id || 'Gamepad'));
+      }
+
+      let x = deadzone(pad.axes[0] ?? 0);
+      let y = deadzone(pad.axes[1] ?? 0);
+      if (pad.buttons[14]?.pressed) x = -1;
+      if (pad.buttons[15]?.pressed) x = 1;
+      if (pad.buttons[12]?.pressed) y = -1;
+      if (pad.buttons[13]?.pressed) y = 1;
+
+      const lt = pad.buttons[6]?.value ?? 0;
+      const rt = pad.buttons[7]?.value ?? 0;
+      let hoist = rt - lt;
+      if (Math.abs(hoist) < 0.05) {
+        if (pad.buttons[5]?.pressed) hoist = 1;
+        if (pad.buttons[4]?.pressed) hoist = -1;
+      }
+
+      if (justPressed(pad, 0)) tryToggleAttach();
+      if (justPressed(pad, 1)) document.getElementById('btn-stop').click();
+      if (justPressed(pad, 2)) document.getElementById('btn-auto').click();
+      if (justPressed(pad, 3)) {
+        const order = ['orbital', 'cabina', 'gancho'];
+        const next = order[(order.indexOf(activeCam) + 1) % order.length];
+        setCameraMode(next);
+      }
+
+      const rx = deadzone(pad.axes[2] ?? 0, 0.18);
+      const ry = deadzone(pad.axes[3] ?? 0, 0.18);
+
+      return { x, y, hoist, rx, ry };
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastT) / 1000, 0.05);
+      lastT = now;
+      if (simulationPaused) return;
+
+      if (dnMode === 'auto') timeOfDay = (timeOfDay + dt * 0.025) % 1;
+      const sunFactor = Math.max(0, Math.sin(timeOfDay * Math.PI * 2));
+      skyDome.position.copy(camera.position);
+      updateWeatherEffects(sunFactor, dt, now);
+      hookLight.intensity = 1.1 + (1 - sunFactor) * 2.2;
+      industrialPark.trafficCars.forEach(car => {
+        car.mesh.position.z += car.direction * car.speed * dt;
+        if (car.direction > 0 && car.mesh.position.z > 112) car.mesh.position.z = -70;
+        if (car.direction < 0 && car.mesh.position.z < -70) car.mesh.position.z = 112;
+      });
+
+      const gp = typeof pollGamepad === 'function'
+        ? pollGamepad()
+        : { x: 0, y: 0, hoist: 0, rx: 0, ry: 0 };
+      const gpRx = gp.rx ?? 0;
+      const gpRy = gp.ry ?? 0;
+
+      const inputX = Math.abs(gp.x) > Math.abs(joy1.x) ? gp.x : joy1.x;
+      const inputY = Math.abs(gp.y) > Math.abs(joy1.y) ? gp.y : joy1.y;
+      const inputHoist = Math.abs(gp.hoist) > Math.abs(joy2.y) ? gp.hoist : joy2.y;
+      let limitHit = false;
+      const frameStart = {
+        trolleyX,
+        bridgeZ,
+        cableLen,
+        pendX,
+        pendZ,
+        pendVelX,
+        pendVelZ,
+        prevTrolleyX,
+        prevBridgeZ
+      };
+
+      if (!isStopped && !autoActive) {
+        let safeInputX = inputX;
+        let safeInputY = inputY;
+        const loadNearGround = attachedCargo &&
+          new THREE.Box3().setFromObject(attachedCargo).min.y < SAFE_LOAD_CLEARANCE;
+        const lateralInput = Math.abs(inputX) > 0.02 || Math.abs(inputY) > 0.02;
+
+        if (loadNearGround && lateralInput) {
+          safeInputX = 0;
+          safeInputY = 0;
+          if (!lowLoadBlockedLastFrame) {
+            if (trainingActive) {
+              applyTrainingPenalty(10);
+              setTrainingMessage('Traslación bloqueada por seguridad. Sube la carga por encima de 1,2 m.');
+            }
+            setStatus('Seguridad: sube la carga antes de trasladarla');
+          }
+          lowLoadBlockedLastFrame = true;
+        } else {
+          lowLoadBlockedLastFrame = false;
+        }
+
+        const requestedTrolleyX = trolleyX - safeInputX * 6.5 * dt;
+        const requestedBridgeZ = bridgeZ - safeInputY * 8.0 * dt;
+        const requestedCableLen = cableLen + inputHoist * 4.5 * dt;
+        const travelLimitHit =
+          requestedTrolleyX < -TROLLEY_X_LIMIT || requestedTrolleyX > TROLLEY_X_LIMIT ||
+          requestedBridgeZ < -BRIDGE_Z_LIMIT || requestedBridgeZ > BRIDGE_Z_LIMIT;
+        limitHit = travelLimitHit ||
+          requestedCableLen < CABLE_LENGTH_MIN || requestedCableLen > CABLE_LENGTH_MAX;
+        if (travelLimitHit && !travelLimitHitLastFrame) applyTrainingPenalty(5);
+        travelLimitHitLastFrame = travelLimitHit;
+
+        trolleyX = THREE.MathUtils.clamp(requestedTrolleyX, -TROLLEY_X_LIMIT, TROLLEY_X_LIMIT);
+        bridgeZ = THREE.MathUtils.clamp(requestedBridgeZ, -BRIDGE_Z_LIMIT, BRIDGE_Z_LIMIT);
+        cableLen = THREE.MathUtils.clamp(requestedCableLen, CABLE_LENGTH_MIN, CABLE_LENGTH_MAX);
+      } else {
+        lowLoadBlockedLastFrame = false;
+        travelLimitHitLastFrame = false;
+      }
+
+      if (activeCam === 'cabina') {
+        cabLookOffset.yaw = THREE.MathUtils.clamp(cabLookOffset.yaw - gpRx * 1.4 * dt, -0.9, 0.9);
+        cabLookOffset.pitch = THREE.MathUtils.clamp(cabLookOffset.pitch - gpRy * 1.1 * dt, -0.5, 0.4);
+      } else if (activeCam === 'orbital' && (Math.abs(gpRx) > 0 || Math.abs(gpRy) > 0)) {
+        const offset = camera.position.clone().sub(controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta -= gpRx * 1.5 * dt;
+        sph.phi = THREE.MathUtils.clamp(sph.phi + gpRy * 1.2 * dt, 0.15, Math.PI / 2 - 0.03);
+        offset.setFromSpherical(sph);
+        camera.position.copy(controls.target).add(offset);
+        camera.lookAt(controls.target);
+      }
+
+      const accX = (trolleyX - prevTrolleyX) / Math.max(dt, 0.001);
+      const accZ = (bridgeZ - prevBridgeZ) / Math.max(dt, 0.001);
+      prevTrolleyX = trolleyX;
+      prevBridgeZ = bridgeZ;
+
+      const g = 9.81;
+      const L = Math.max(1.5, cableLen);
+      const damping = 1.65;
+      const impulse = 0.045;
+
+      pendVelX += (-(g / L) * pendX - damping * pendVelX - accX * impulse) * dt;
+      pendVelZ += (-(g / L) * pendZ - damping * pendVelZ - accZ * impulse) * dt;
+
+      pendX = THREE.MathUtils.clamp(pendX + pendVelX * dt, -0.42, 0.42);
+      pendZ = THREE.MathUtils.clamp(pendZ + pendVelZ * dt, -0.42, 0.42);
+
+      updateAuto(dt);
+      updateCraneVisuals();
+      updatePedestrian(dt, now);
+      const { collision, nearObstacle } = inspectCraneSafety();
+      if (collision) {
+        trolleyX = frameStart.trolleyX;
+        bridgeZ = frameStart.bridgeZ;
+        cableLen = frameStart.cableLen;
+        pendX = frameStart.pendX;
+        pendZ = frameStart.pendZ;
+        pendVelX = frameStart.pendVelX;
+        pendVelZ = frameStart.pendVelZ;
+        prevTrolleyX = frameStart.prevTrolleyX;
+        prevBridgeZ = frameStart.prevBridgeZ;
+        updateCraneVisuals();
+        isStopped = true;
+        stopButton.classList.add('stopped');
+        if (autoActive) switchToManualMode();
+        showCollisionWarning(collision);
+      }
+      const movementSpeed = Math.max(
+        Math.abs(trolleyX - frameStart.trolleyX),
+        Math.abs(bridgeZ - frameStart.bridgeZ),
+        Math.abs(cableLen - frameStart.cableLen)
+      ) / Math.max(dt, 0.001);
+      updateBridgeBeacons(movementSpeed, now);
+      const movementDuration = Math.max(dt, 0.001);
+      updateMotorSound({
+        bridge: (bridgeZ - frameStart.bridgeZ) / movementDuration,
+        trolley: (trolleyX - frameStart.trolleyX) / movementDuration,
+        hoist: (cableLen - frameStart.cableLen) / movementDuration
+      });
+      const loadMinY = attachedCargo
+        ? new THREE.Box3().setFromObject(attachedCargo).min.y
+        : Number.NaN;
+      updateSafetyStatus(loadMinY, limitHit, nearObstacle, collision);
+      updateTrainingMarkers();
+
+      if (activeCam === 'orbital') {
+        controls.enableRotate = true;
+        controls.enableZoom = true;
+        controls.enablePan = true;
+        controls.update();
+      } else if (activeCam === 'gancho') {
+        const hookWorld = new THREE.Vector3();
+        hookGroup.getWorldPosition(hookWorld);
+        camera.position.set(hookWorld.x + 1.8, hookWorld.y + 1.6, hookWorld.z + 2.6);
+        camera.lookAt(hookWorld.x, hookWorld.y - 1.2, hookWorld.z);
+      } else if (activeCam === 'cabina') {
+        scene.updateMatrixWorld(true);
+
+        const localCamOffset = new THREE.Vector3(0, 0.95, 1.3);
+        const desiredPos = localCamOffset.applyMatrix4(cabinGroup.matrixWorld);
+        camera.position.lerp(desiredPos, 0.22);
+
+        const hookWorld = new THREE.Vector3();
+        hookGroup.getWorldPosition(hookWorld);
+
+        const baseTarget = new THREE.Vector3(
+          hookWorld.x,
+          Math.max(0.8, hookWorld.y - 1.1),
+          hookWorld.z
+        );
+
+        if (!cabTarget) {
+          cabTarget = baseTarget.clone();
+        }
+        cabTarget.lerp(baseTarget, 0.18);
+
+        const dir = new THREE.Vector3().subVectors(cabTarget, camera.position);
+        const spherical = new THREE.Spherical().setFromVector3(dir);
+        spherical.theta += cabLookOffset.yaw;
+        spherical.phi = THREE.MathUtils.clamp(
+          spherical.phi + cabLookOffset.pitch,
+          0.25,
+          Math.PI - 0.25
+        );
+        dir.setFromSpherical(spherical);
+
+        camera.lookAt(camera.position.clone().add(dir));
+      }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
