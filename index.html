@@ -2236,6 +2236,11 @@
     const CRANE_CAPACITY_TONNES = 40;
     const CARGO_WEIGHTS_TONNES = { small8: 6, med4: 3, large2: 7, xl1: 12 };
     const SAFETY_PROXIMITY_MARGIN = 0.8;
+    const STOCK_HIGH_WATER_MARK = 30;
+    const STOCK_PURGE_TARGET_REMOVED = 15;
+    const STOCK_MAX_STACK_HEIGHT = 2.4;
+    const STOCK_MAX_ITEMS_PER_SLOT = 3;
+    const CARGO_TYPES = ['small8', 'med4', 'large2', 'xl1'];
     let attachedCargo = null;
     let isStopped = false;
     let simulationPaused = false;
@@ -2812,7 +2817,10 @@
           0,
           releasedCargo.position.z
         );
-        if (!cargoList.includes(releasedCargo)) cargoList.push(releasedCargo);
+        if (!cargoList.includes(releasedCargo)) {
+          releasedCargo.userData.stockSequence = stockSequence++;
+          cargoList.push(releasedCargo);
+        }
         attachedCargo = null;
         if (trainingActive && trainingStage === 'transport') {
           completeTraining();
@@ -2995,14 +3003,13 @@
       });
     }
 
-    function getStockSlots(x, zStep) {
-      const zOffsets = [0];
-      for (let i = 1; i <= 4; i++) zOffsets.push(-i * zStep, i * zStep);
-      const zSlots = [...new Set(zOffsets.map(offset =>
-        THREE.MathUtils.clamp(6.0 + offset, -24, 24)
+    // Zona de acopio acotada: carril derecho de la nave, fuera de TRUCK_STOP_X (-3.8) y zona peatonal
+    function getStockSlots(baseX = 7.2, zStep = 6.0) {
+      const zSlots = [-20, -14, -8, -2, 4, 10, 16, 22].filter(z => Math.abs(z) <= BRIDGE_Z_LIMIT - 2);
+      const rawX = [baseX - 2.6, baseX - 0.6, baseX + 1.4, baseX + 2.6];
+      const xSlots = [...new Set(rawX.map(x =>
+        THREE.MathUtils.clamp(Number(x.toFixed(2)), 4.4, TROLLEY_X_LIMIT - 0.7)
       ))];
-      const xOffsets = [-17.2, -15.2, -6.6, -4.4, -2.2, 0, 2.0];
-      const xSlots = xOffsets.map(offset => x + offset);
       return xSlots.flatMap(slotX =>
         zSlots.map(z => ({ x: slotX, z }))
       );
@@ -3014,8 +3021,8 @@
       );
       const slots = getStockSlots(x, zStep);
       const pileContents = slot => stock.filter(item =>
-        Math.abs(item.position.x - slot.x) < 0.85 &&
-        Math.abs(item.position.z - slot.z) < 1.25
+        Math.abs(item.position.x - slot.x) < 0.9 &&
+        Math.abs(item.position.z - slot.z) < 1.35
       );
 
       for (const slot of slots) {
@@ -3024,11 +3031,13 @@
 
       for (const slot of slots) {
         const contents = pileContents(slot);
-        if (contents.length > 0 && contents.length < 4) {
+        if (contents.length > 0 && contents.length < STOCK_MAX_ITEMS_PER_SLOT) {
           const topY = contents.reduce((top, item) =>
             Math.max(top, new THREE.Box3().setFromObject(item).max.y), 0
           );
-          return { x: slot.x, y: topY, z: slot.z };
+          if (topY < STOCK_MAX_STACK_HEIGHT) {
+            return { x: slot.x, y: topY, z: slot.z };
+          }
         }
       }
 
@@ -3036,46 +3045,109 @@
     }
 
     let stockPileRecycled = false;
+    let lastPurgedCount = 0;
+    let lastPurgedRemaining = 0;
 
-    function recycleOldestStockPile() {
-      const stock = cargoList.filter(item =>
-        !item.userData.onTruck && item !== attachedCargo
-      );
-      let oldestPile = null;
-      let oldestSequence = Infinity;
+    function disposeCargoMesh(cargo) {
+      scene.remove(cargo);
+      cargo.traverse(object => {
+        if (object.geometry) object.geometry.dispose();
+      });
+    }
 
-      for (const slot of getStockSlots(8.2, 6.0)) {
-        const pile = stock.filter(item =>
-          Math.abs(item.position.x - slot.x) < 0.85 &&
-          Math.abs(item.position.z - slot.z) < 1.25
-        );
-        if (pile.length === 0) continue;
+    function countTotalPackages() {
+      const unique = new Set();
+      cargoList.forEach(item => { if (item) unique.add(item); });
+      if (attachedCargo) unique.add(attachedCargo);
+      if (currentCargo) unique.add(currentCargo);
+      truckQueue.forEach(item => { if (item && item.mesh) unique.add(item.mesh); });
+      return unique.size;
+    }
 
-        const pileSequence = Math.min(...pile.map(item =>
-          Number.isFinite(item.userData.stockSequence)
-            ? item.userData.stockSequence
-            : Infinity
-        ));
-        if (!oldestPile || pileSequence < oldestSequence) {
-          oldestSequence = pileSequence;
-          oldestPile = pile;
+    function pruneStockBalanced(removeCount = STOCK_PURGE_TARGET_REMOVED) {
+      const protectedSet = new Set([
+        attachedCargo,
+        currentCargo,
+        trainingTargetCargo
+      ].filter(Boolean));
+
+      const purgableByType = new Map(CARGO_TYPES.map(t => [t, []]));
+      const reserveCounts = { small8: 0, xl1: 0 };
+
+      for (const item of cargoList) {
+        if (!item || item.userData.onTruck || protectedSet.has(item)) continue;
+        const type = item.userData.type;
+        if (type === 'small8' || type === 'xl1') {
+          reserveCounts[type] += 1;
+        }
+        const bucket = purgableByType.get(type) || [];
+        bucket.push(item);
+        purgableByType.set(type, bucket);
+      }
+
+      for (const bucket of purgableByType.values()) {
+        bucket.sort((a, b) => {
+          const seqA = Number.isFinite(a.userData.stockSequence) ? a.userData.stockSequence : Infinity;
+          const seqB = Number.isFinite(b.userData.stockSequence) ? b.userData.stockSequence : Infinity;
+          return seqA - seqB;
+        });
+      }
+
+      const toRemove = new Set();
+      let removed = 0;
+      let progressed = true;
+
+      while (removed < removeCount && progressed) {
+        progressed = false;
+        for (const type of CARGO_TYPES) {
+          if (removed >= removeCount) break;
+          const bucket = purgableByType.get(type);
+          if (!bucket || bucket.length === 0) continue;
+
+          const candidateIndex = bucket.findIndex(item => {
+            if (toRemove.has(item)) return false;
+            if ((type === 'small8' || type === 'xl1') && reserveCounts[type] <= 1) return false;
+            return true;
+          });
+          if (candidateIndex === -1) continue;
+
+          const [chosen] = bucket.splice(candidateIndex, 1);
+          toRemove.add(chosen);
+          if (type === 'small8' || type === 'xl1') reserveCounts[type] -= 1;
+          removed += 1;
+          progressed = true;
         }
       }
 
-      if (!oldestPile) return false;
-      for (const cargo of oldestPile) {
-        const index = cargoList.indexOf(cargo);
-        if (index >= 0) cargoList.splice(index, 1);
-        scene.remove(cargo);
-        cargo.traverse(object => {
-          if (object.geometry) object.geometry.dispose();
-        });
+      if (removed === 0) return 0;
+
+      for (let i = cargoList.length - 1; i >= 0; i--) {
+        const cargo = cargoList[i];
+        if (!toRemove.has(cargo)) continue;
+        cargoList.splice(i, 1);
+        disposeCargoMesh(cargo);
       }
+
+      lastPurgedCount = removed;
+      lastPurgedRemaining = countTotalPackages();
       stockPileRecycled = true;
-      return true;
+      return removed;
+    }
+
+    function checkAndMaintainStockCap() {
+      const total = countTotalPackages();
+      if (total >= STOCK_HIGH_WATER_MARK) {
+        pruneStockBalanced(STOCK_PURGE_TARGET_REMOVED);
+      }
+    }
+
+    function recycleOldestStockPile() {
+      const removed = pruneStockBalanced(Math.min(12, Math.max(4, Math.floor(cargoList.length / 2))));
+      return removed > 0;
     }
 
     function findAvailableStockSpot(x, zStep, cargo) {
+      checkAndMaintainStockCap();
       let spot = findBestStockSpot(x, zStep, cargo);
       if (!spot && recycleOldestStockPile()) {
         spot = findBestStockSpot(x, zStep, cargo);
@@ -3086,7 +3158,8 @@
     function autoStockStatus(message) {
       if (!stockPileRecycled) return message;
       stockPileRecycled = false;
-      return `AUTO: Montón antiguo reciclado; ${message.replace(/^AUTO:\s*/, '')}`;
+      const summary = `Acopio purgado (${lastPurgedCount} retirados, quedan ${lastPurgedRemaining})`;
+      return `AUTO: ${summary}; ${message.replace(/^AUTO:\s*/, '')}`;
     }
 
     function pickCargoFromStockByType(type) {
@@ -3114,6 +3187,7 @@
         cargo.userData.stockSequence = stockSequence++;
         cargoList.push(cargo);
       }
+      checkAndMaintainStockCap();
     }
 
     function detachCargoFromTruckToCrane(cargo) {
@@ -3144,7 +3218,7 @@
           child.quaternion.copy(worldRotation);
           child.userData.onTruck = false;
           child.userData.isTruckCargo = false;
-          const stockSpot = findBestStockSpot(8.2, 6.0, child);
+          const stockSpot = findBestStockSpot(7.2, 6.0, child);
           if (stockSpot) placeCargoInStock(child, stockSpot);
           else if (!cargoList.includes(child)) cargoList.push(child);
           continue;
@@ -3219,11 +3293,12 @@
       autoTimer = 0;
       currentDropSpot = null;
       currentCargo = null;
+      checkAndMaintainStockCap();
       const hasVeryLargeCargo = cargoList.some(item =>
         item.userData.type === 'xl1' && !item.userData.onTruck
       );
       if (!hasVeryLargeCargo) {
-        const stockSpot = findAvailableStockSpot(8.2, 6.0, null);
+        const stockSpot = findAvailableStockSpot(7.2, 6.0, null);
         if (!stockSpot) {
           setAutoActive(false);
           setStatus('AUTO detenido: no hay espacio para reponer el paquete muy grande');
@@ -3300,7 +3375,7 @@
         cableLen = moveTowards(cableLen, 3.0, s);
         if (near(cableLen, 3.0)) {
           cableLen = 3.0;
-          currentDropSpot = findAvailableStockSpot(8.2, 6.0, attachedCargo);
+          currentDropSpot = findAvailableStockSpot(7.2, 6.0, attachedCargo);
           if (!currentDropSpot) {
             switchToManualMode();
             setStatus('AUTO detenido: no hay espacio disponible en el acopio');
@@ -3390,7 +3465,7 @@
         if (near(cableLen, dropCable)) {
           const item = truckQueue.shift();
           if (item) detachCargoFromTruckToCrane(item.mesh);
-          currentDropSpot = findAvailableStockSpot(8.2, 6.0, attachedCargo);
+          currentDropSpot = findAvailableStockSpot(7.2, 6.0, attachedCargo);
           if (!currentDropSpot) {
             switchToManualMode();
             setStatus('AUTO detenido: no hay espacio disponible en el acopio');
