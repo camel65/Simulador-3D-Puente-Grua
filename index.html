@@ -1901,26 +1901,85 @@
     const hookGroup = new THREE.Group();
     trolleyGroup.add(hookGroup);
 
-    const blockBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.56), craneYellowMat);
+    // Textura con franjas amarillas y negras de seguridad para el bloque del gancho
+    function createHookBlockTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = '#111827';
+      const stripeW = 52;
+      for (let i = -c.height; i < c.width + c.height; i += stripeW * 2) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + stripeW, 0);
+        ctx.lineTo(i + stripeW - c.height * 0.65, c.height);
+        ctx.lineTo(i - c.height * 0.65, c.height);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const hookBlockMat = new THREE.MeshStandardMaterial({
+      map: createHookBlockTexture(),
+      roughness: 0.55,
+      metalness: 0.25
+    });
+    const blockBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.56), hookBlockMat);
     blockBody.castShadow = true;
     hookGroup.add(blockBody);
 
-    const sheaveGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.14, 18);
-    sheaveGeo.rotateX(Math.PI / 2);
-    [-0.24, 0.24].forEach(sx => {
+    // Poleas alineadas con los pares de cables (eje X, plano YZ para que los cables entren por la garganta)
+    const sheaveGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.14, 24);
+    sheaveGeo.rotateZ(Math.PI / 2);
+    [-0.28, 0.28].forEach(sx => {
       const sheave = new THREE.Mesh(sheaveGeo, wheelMat);
-      sheave.position.set(sx, 0.08, 0);
+      sheave.position.set(sx, 0.2, 0);
       hookGroup.add(sheave);
     });
 
-    const hookShank = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.45, 12), wheelMat);
-    hookShank.position.set(0, -0.52, 0);
-    hookGroup.add(hookShank);
+    // Cuello/giratorio del gancho unido al bloque
+    const hookCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.14, 16), steelMat);
+    hookCollar.position.set(0, -0.36, 0);
+    hookGroup.add(hookCollar);
 
-    const hookArc = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 10, 20, Math.PI * 1.35), wheelMat);
-    hookArc.position.set(0, -0.82, 0);
-    hookArc.rotation.z = Math.PI * 0.72;
-    hookGroup.add(hookArc);
+    // Gancho continuo de una sola pieza (sin cortes)
+    const mainHookCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, -0.38, 0),
+      new THREE.Vector3(0, -0.58, 0),
+      new THREE.Vector3(-0.08, -0.72, 0),
+      new THREE.Vector3(-0.18, -0.84, 0),
+      new THREE.Vector3(-0.14, -1.01, 0),
+      new THREE.Vector3(0.02, -1.08, 0),
+      new THREE.Vector3(0.19, -1.01, 0),
+      new THREE.Vector3(0.24, -0.84, 0),
+      new THREE.Vector3(0.16, -0.71, 0)
+    ]);
+    const mainHookMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(mainHookCurve, 32, 0.068, 12, false),
+      wheelMat
+    );
+    mainHookMesh.castShadow = true;
+    hookGroup.add(mainHookMesh);
+
+    // Pestillo de seguridad del gancho
+    const latchMesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.22, 0.03), steelMat);
+    latchMesh.position.set(0.09, -0.72, 0);
+    latchMesh.rotation.z = -0.68;
+    hookGroup.add(latchMesh);
+
+    // Anilla maestra (eslabón superior) de las 4 eslingas alojada dentro del gancho
+    const masterRingMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.85 });
+    const masterRing = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.026, 12, 24), masterRingMat);
+    masterRing.position.set(0.02, -1.13, 0);
+    masterRing.rotation.y = Math.PI / 2;
+    masterRing.castShadow = true;
+    hookGroup.add(masterRing);
 
     const cableMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.8 });
     const cableOffsets = [
@@ -1961,7 +2020,7 @@
     });
 
     function updateSlingGeometry(attached) {
-      const origin = new THREE.Vector3(0, -1.0, 0);
+      const origin = new THREE.Vector3(0.02, -1.26, 0);
       slings.forEach((s, i) => {
         const target = attached
           ? s.end
@@ -2275,7 +2334,7 @@
       cables.forEach((mesh, idx) => {
         const [cx, cz] = cableOffsets[idx];
         const start = new THREE.Vector3(cx, 0, cz);
-        const end = new THREE.Vector3(cx + tipX, tipY + 0.25, cz + tipZ);
+        const end = new THREE.Vector3(cx + tipX, tipY + 0.22, cz + tipZ);
         const dir = new THREE.Vector3().subVectors(end, start);
         const len = dir.length();
         mesh.scale.set(1, len, 1);
@@ -4043,7 +4102,7 @@
       } else if (activeCam === 'cabina') {
         scene.updateMatrixWorld(true);
 
-        const localCamOffset = new THREE.Vector3(0, 0.95, 1.3);
+        const localCamOffset = new THREE.Vector3(0, 0.12, 2.05);
         const desiredPos = localCamOffset.applyMatrix4(cabinGroup.matrixWorld);
         camera.position.lerp(desiredPos, 0.22);
 
